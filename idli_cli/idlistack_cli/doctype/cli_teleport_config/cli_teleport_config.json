@@ -1,0 +1,86 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-10-09 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "teleport_auth_server",
+  "teleport_proxy_server",
+  "bot_name",
+  "col_break_1",
+  "identity_dir",
+  "kubeconfig_ttl_minutes",
+  "ca_pin"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1"
+  },
+  {
+   "fieldname": "teleport_auth_server",
+   "fieldtype": "Data",
+   "label": "Teleport Auth Server",
+   "default": "127.0.0.1:3025"
+  },
+  {
+   "fieldname": "teleport_proxy_server",
+   "fieldtype": "Data",
+   "label": "Teleport Proxy Server",
+   "default": "127.0.0.1:3080"
+  },
+  {
+   "fieldname": "bot_name",
+   "fieldtype": "Data",
+   "label": "Teleport Bot Name",
+   "default": "frappe-deployer"
+  },
+  {
+   "fieldname": "col_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "identity_dir",
+   "fieldtype": "Data",
+   "label": "Identity Directory / Path",
+   "default": "/home/tebi/.idlistack/teleport-bot"
+  },
+  {
+   "fieldname": "kubeconfig_ttl_minutes",
+   "fieldtype": "Int",
+   "label": "Kubeconfig TTL (Minutes)",
+   "default": "30"
+  },
+  {
+   "fieldname": "ca_pin",
+   "fieldtype": "Data",
+   "label": "CA Pin (Optional)"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-10-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Idlistack cli",
+ "name": "CLI-Teleport Config",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1
+}

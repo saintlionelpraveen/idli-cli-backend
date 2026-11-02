@@ -1,0 +1,91 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-10-09 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "cluster_name",
+  "teleport_kube_cluster",
+  "teleport_proxy_url",
+  "col_break_1",
+  "is_active",
+  "ingress_domain",
+  "default_storage_class"
+ ],
+ "fields": [
+  {
+   "fieldname": "cluster_name",
+   "fieldtype": "Data",
+   "label": "Cluster Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "teleport_kube_cluster",
+   "fieldtype": "Data",
+   "label": "Teleport Kube Cluster Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "teleport_proxy_url",
+   "fieldtype": "Data",
+   "label": "Teleport Proxy URL",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ingress_domain",
+   "fieldtype": "Data",
+   "label": "Ingress Domain (e.g. *.apps.local)"
+  },
+  {
+   "fieldname": "default_storage_class",
+   "fieldtype": "Data",
+   "label": "Default Storage Class",
+   "default": "local-path"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-10-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Idlistack cli",
+ "name": "CLI-Cluster",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "All",
+   "read": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 0,
+ "autoname": "field:cluster_name",
+ "naming_rule": "By fieldname"
+}

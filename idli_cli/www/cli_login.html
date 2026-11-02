@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IdliStack — Login & Sign Up</title>
+  <!-- Google Fonts: Plus Jakarta Sans / Poppins -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          },
+          colors: {
+            coral: {
+              400: '#e67a73',
+              500: '#df6a62',
+              600: '#cc574f',
+              700: '#b8443c',
+            },
+            canvas: '#eceef1',
+          }
+        }
+      }
+    }
+  </script>
+  <!-- React 18 & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel Standalone -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body {
+      background-color: #eaecf0;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(223, 106, 98, 0.08) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(100, 116, 139, 0.07) 0px, transparent 50%),
+        radial-gradient(rgba(148, 163, 184, 0.35) 1.2px, transparent 1.2px);
+      background-size: 100% 100%, 100% 100%, 22px 22px;
+      background-attachment: fixed;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      position: relative;
+    }
+    .texture-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    }
+    .custom-shadow {
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.09), 0 10px 25px -10px rgba(0, 0, 0, 0.05);
+    }
+    .pill-input {
+      border: 1.5px solid #e1e4e8;
+      border-radius: 9999px;
+      transition: all 0.2s ease;
+    }
+    .pill-input:focus {
+      border-color: #df6a62;
+      box-shadow: 0 0 0 3px rgba(223, 106, 98, 0.15);
+      outline: none;
+    }
+    .btn-coral {
+      background-color: #df6a62;
+      border-radius: 9999px;
+      transition: all 0.2s ease;
+    }
+    .btn-coral:hover {
+      background-color: #d15951;
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px -4px rgba(223, 106, 98, 0.35);
+    }
+    .btn-coral:active {
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 sm:p-8 text-slate-800 selection:bg-coral-500 selection:text-white relative">
+  <div class="texture-overlay"></div>
+
+  <div id="root" class="w-full max-w-5xl flex items-center justify-center relative z-10"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function App() {
+      // Query parameters from CLI
+      const urlParams = new URLSearchParams(window.location.search);
+      const callback = urlParams.get('callback');
+      const deviceId = urlParams.get('device_id') || 'CLI-Client';
+      const clientVersion = urlParams.get('client_version') || '1.14.0';
+
+      const [isSignUp, setIsSignUp] = useState(false);
+      
+      // Form States
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [fullName, setFullName] = useState('');
+      const [confirmPassword, setConfirmPassword] = useState('');
+      const [showPassword, setShowPassword] = useState(false);
+
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState('');
+      const [successData, setSuccessData] = useState(null);
+      const [countdown, setCountdown] = useState(5);
+      const [cliSynced, setCliSynced] = useState(false);
+
+      // Auto-sync with CLI loopback listener in background
+      useEffect(() => {
+        if (successData && callback) {
+          const separator = callback.includes('?') ? '&' : '?';
+          const redirectUrl = `${callback}${separator}token=${encodeURIComponent(successData.token)}&user=${encodeURIComponent(successData.user)}&expires_at=${encodeURIComponent(successData.expires_at || '')}&format=json`;
+
+          // Synchronize with local CLI listener in background
+          fetch(redirectUrl, { method: 'GET', mode: 'cors' })
+            .then((res) => {
+              if (res.ok) {
+                setCliSynced(true);
+              } else {
+                redirectToCallback(successData);
+              }
+            })
+            .catch(() => {
+              // If background fetch is blocked by browser CORS/PNA policy, use direct redirect fallback
+              redirectToCallback(successData);
+            });
+        }
+      }, [successData, callback]);
+
+      function redirectToCallback(data) {
+        if (!callback) return;
+        const separator = callback.includes('?') ? '&' : '?';
+        const redirectUrl = `${callback}${separator}token=${encodeURIComponent(data.token)}&user=${encodeURIComponent(data.user)}&expires_at=${encodeURIComponent(data.expires_at || '')}`;
+        window.location.href = redirectUrl;
+      }
+
+      async function handleSubmit(e) {
+        e.preventDefault();
+        setError('');
+
+        if (isSignUp) {
+          // Registration validation
+          if (!email || !password) {
+            setError('Please fill in email and password.');
+            return;
+          }
+          if (password.length < 6) {
+            setError('Password must be at least 6 characters.');
+            return;
+          }
+          if (password !== confirmPassword) {
+            setError('Passwords do not match.');
+            return;
+          }
+
+          setLoading(true);
+          try {
+            const res = await fetch('/api/method/idli_cli.api.auth.cli_register_api', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                email: email.trim(),
+                password: password,
+                full_name: fullName.trim(),
+                device_id: deviceId,
+                client_version: clientVersion
+              })
+            });
+
+            const data = await res.json();
+            if (data.message && data.message.status === 'success') {
+              setSuccessData(data.message);
+              return;
+            }
+
+            if (!res.ok || data.exc) {
+              let msg = 'Registration failed.';
+              if (data._server_messages) {
+                try {
+                  const parsed = JSON.parse(data._server_messages);
+                  msg = JSON.parse(parsed[0]).message;
+                } catch (_) {}
+              } else if (data.message && typeof data.message === 'string') {
+                msg = data.message;
+              }
+              throw new Error(msg);
+            }
+            setSuccessData(data.message);
+          } catch (err) {
+            setError(err.message || 'Registration failed.');
+          } finally {
+            setLoading(false);
+          }
+
+        } else {
+          // Login validation
+          if (!email || !password) {
+            setError('Please enter your email and password.');
+            return;
+          }
+
+          setLoading(true);
+          try {
+            const res = await fetch('/api/method/idli_cli.api.auth.cli_login_api', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                username: email.trim(),
+                password: password,
+                device_id: deviceId,
+                client_version: clientVersion
+              })
+            });
+
+            const data = await res.json();
+            if (data.message && data.message.status === 'success') {
+              setSuccessData(data.message);
+              return;
+            }
+
+            if (!res.ok || data.exc) {
+              let msg = 'Invalid username or password.';
+              if (data._server_messages) {
+                try {
+                  const parsed = JSON.parse(data._server_messages);
+                  msg = JSON.parse(parsed[0]).message;
+                } catch (_) {}
+              } else if (data.message && typeof data.message === 'string') {
+                msg = data.message;
+              }
+              throw new Error(msg);
+            }
+            setSuccessData(data.message);
+          } catch (err) {
+            setError(err.message || 'Login failed. Please check credentials.');
+          } finally {
+            setLoading(false);
+          }
+        }
+      }
+
+      // ─── Render Post-Auth Success View ───────────────────────────────
+      if (successData) {
+        return (
+          <div className="bg-white rounded-[32px] p-10 sm:p-12 custom-shadow max-w-md w-full text-center border border-slate-100 animate-fade-in">
+            <div className="w-20 h-20 bg-white rounded-2xl flex items-center justify-center mx-auto mb-6 p-2 shadow-sm border border-slate-100">
+              <img
+                src="/assets/idli_cli/images/icon.png"
+                alt="IdliStack Logo"
+                className="w-14 h-14 object-contain rounded-xl"
+              />
+            </div>
+            
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-800 mb-2">
+              Welcome, {successData.user.split('@')[0]}!
+            </h2>
+            <p className="text-sm text-slate-500 mb-8">
+              Authentication successful via Frappe & Teleport K3s RBAC
+            </p>
+
+            <div className="bg-slate-50 rounded-2xl p-5 text-left border border-slate-100 mb-8 space-y-3">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-slate-400 font-medium">User Identity:</span>
+                <span className="text-slate-700 font-semibold">{successData.user}</span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-slate-400 font-medium">Allocated Namespace:</span>
+                <span className="text-coral-600 font-mono font-bold">
+                  {successData.namespace || (successData.allowed_namespaces && successData.allowed_namespaces[0]) || 'idlistack-default'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-slate-400 font-medium">RBAC Security:</span>
+                <span className="text-emerald-600 font-semibold">Teleport Zero-Trust M2M</span>
+              </div>
+            </div>
+
+            {callback ? (
+              <div className="space-y-4">
+                <div className={`p-3 rounded-full text-xs font-medium flex items-center justify-center gap-2 ${
+                  cliSynced
+                    ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700'
+                    : 'bg-coral-500/10 border border-coral-500/20 text-coral-600'
+                }`}>
+                  {cliSynced ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                      <span>✓ Terminal Synced! You can now return to your CLI.</span>
+                    </>
+                  ) : (
+                    <span>Syncing session with CLI terminal...</span>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => {
+                    try { window.close(); } catch(e) {}
+                  }}
+                  className="btn-coral w-full py-3.5 px-6 font-bold text-sm text-white shadow-md cursor-pointer"
+                >
+                  Close Window
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-400 mb-2">
+                  Session active! You can now return to your terminal and execute <code>idlistack up</code>.
+                </p>
+                <button
+                  onClick={() => {
+                    try { window.close(); } catch(e) {}
+                  }}
+                  className="btn-coral w-full py-3.5 px-6 font-bold text-sm text-white shadow-md cursor-pointer"
+                >
+                  Close Window
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      // ─── Render Side-by-Side Illustrated Form ────────────────────────
+      return (
+        <div className="w-full flex flex-col lg:flex-row items-center justify-center gap-10 lg:gap-16 py-6">
+          
+          {/* Left Column: Man Character Illustration Matching Image 1 Aesthetic */}
+          <div className="w-full max-w-sm lg:max-w-md flex flex-col items-center justify-center relative select-none">
+            <div className="relative w-full aspect-[3/4] max-h-[520px] flex items-center justify-center">
+              <img
+                src="/assets/idli_cli/images/man_illust.jpg"
+                alt="Developer Character Illustration"
+                className="w-full h-full object-contain rounded-3xl drop-shadow-md transition-transform duration-300 hover:scale-[1.01]"
+              />
+            </div>
+          </div>
+
+          {/* Right Column: Clean White Rounded Card Matching Image 1 */}
+          <div className="w-full max-w-[420px] bg-white rounded-[32px] p-8 sm:p-11 custom-shadow border border-white">
+            
+            {/* Title */}
+            <div className="text-center mb-8">
+              <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                {isSignUp ? 'Sign Up' : 'Login'}
+              </h1>
+            </div>
+
+            {/* Error Message */}
+            {error && (
+              <div className="mb-5 p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-600 flex items-center gap-2">
+                <span>⚠️</span>
+                <span className="flex-1">{error}</span>
+              </div>
+            )}
+
+            {/* Form */}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              
+              {/* Full Name (Sign Up only) */}
+              {isSignUp && (
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Full Name"
+                    className="pill-input w-full px-5 py-3.5 text-sm text-slate-800 placeholder-slate-400 bg-white"
+                  />
+                </div>
+              )}
+
+              {/* Email Address */}
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email Address"
+                  className="pill-input w-full px-5 py-3.5 text-sm text-slate-800 placeholder-slate-400 bg-white"
+                />
+              </div>
+
+              {/* Password Field with Sign Up Toggle inside/beside */}
+              <div className="relative flex items-center">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  className="pill-input w-full px-5 py-3.5 pr-24 text-sm text-slate-800 placeholder-slate-400 bg-white"
+                />
+                
+                {/* Inline Toggle Button (matching Image 1's "Sign Up" inside the field) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSignUp(!isSignUp);
+                    setError('');
+                  }}
+                  className="absolute right-4 text-xs font-bold text-slate-900 hover:text-coral-500 transition cursor-pointer select-none"
+                >
+                  {isSignUp ? 'Login' : 'Sign Up'}
+                </button>
+              </div>
+
+              {/* Confirm Password (Sign Up only) */}
+              {isSignUp && (
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirm Password"
+                    className="pill-input w-full px-5 py-3.5 text-sm text-slate-800 placeholder-slate-400 bg-white"
+                  />
+                </div>
+              )}
+
+              {/* Action Button: Coral Pill Button */}
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="btn-coral w-full py-3.5 px-6 font-bold text-sm text-white shadow-md cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {loading ? (
+                    <>
+                      <svg className="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                      </svg>
+                      Processing...
+                    </>
+                  ) : (
+                    isSignUp ? 'Sign Up' : 'Log In'
+                  )}
+                </button>
+              </div>
+
+              {/* Sub-link: Forgot Password / Switch */}
+              <div className="text-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSignUp) {
+                      setIsSignUp(false);
+                    } else {
+                      alert('To reset your password, contact your Frappe System Administrator or visit the Frappe login desk.');
+                    }
+                  }}
+                  className="text-xs font-semibold text-slate-900 hover:text-coral-600 transition cursor-pointer"
+                >
+                  {isSignUp ? 'Already have an account? Log In' : 'Forgot Password?'}
+                </button>
+              </div>
+
+            </form>
+
+            {/* Bottom Brand Subtitle */}
+            <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
+              <span className="flex items-center gap-1.5">
+                <img src="/assets/idli_cli/images/icon.png" alt="Logo" className="w-3.5 h-3.5 object-contain rounded-sm" />
+                <span>IdliStack CLI</span>
+              </span>
+              <span>Teleport K3s RBAC</span>
+            </div>
+
+          </div>
+
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

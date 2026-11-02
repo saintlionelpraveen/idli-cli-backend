@@ -1,0 +1,112 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-10-09 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "namespace_name",
+  "cluster",
+  "owner_user",
+  "col_break_1",
+  "status",
+  "cpu_limit",
+  "memory_limit",
+  "max_deployments",
+  "teleport_role"
+ ],
+ "fields": [
+  {
+   "fieldname": "namespace_name",
+   "fieldtype": "Data",
+   "label": "Namespace Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "cluster",
+   "fieldtype": "Link",
+   "label": "Cluster",
+   "options": "CLI-Cluster",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "label": "Owner User",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "col_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Active\nTerminating\nSuspended",
+   "default": "Active",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "cpu_limit",
+   "fieldtype": "Data",
+   "label": "CPU Limit",
+   "default": "2000m"
+  },
+  {
+   "fieldname": "memory_limit",
+   "fieldtype": "Data",
+   "label": "Memory Limit",
+   "default": "4Gi"
+  },
+  {
+   "fieldname": "max_deployments",
+   "fieldtype": "Int",
+   "label": "Max Deployments",
+   "default": "5"
+  },
+  {
+   "fieldname": "teleport_role",
+   "fieldtype": "Data",
+   "label": "Teleport Role",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-10-09 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Idlistack cli",
+ "name": "CLI-Namespace",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "All",
+   "read": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 0,
+ "autoname": "field:namespace_name",
+ "naming_rule": "By fieldname"
+}
