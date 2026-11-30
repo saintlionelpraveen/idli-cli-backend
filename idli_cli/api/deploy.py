@@ -3,15 +3,11 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 from idli_cli.api.auth import get_token_from_request
-from idli_cli.services.teleport import TeleportM2MService
+from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
 
 def sanitize_k8s_namespace(raw: str) -> str:
-    """
-    Sanitizes any raw string into a valid Kubernetes RFC 1123 DNS label:
-    lowercase alphanumeric and hyphens, no underscores, no dots, starting and ending with alphanumeric.
-    Preserves dynamic namespaces (e.g. whatomate-vendor) without hardcoding idlistack- prefix.
-    """
+    """Sanitize raw string into a valid Kubernetes RFC-1123 DNS label."""
     if not raw:
         return "default"
     s = str(raw).lower()
@@ -19,109 +15,147 @@ def sanitize_k8s_namespace(raw: str) -> str:
     s = re.sub(r"[^a-z0-9-]", "", s).strip("-")
     if not s:
         return "default"
-    return s[:63].rstrip('-')
+    return s[:63].rstrip("-")
+
+
+def sanitize_app_slug(raw: str) -> str:
+    s = (raw or "").strip().lower().replace("_", "-")
+    s = re.sub(r"[^a-z0-9-]+", "-", s)
+    s = re.sub(r"-+", "-", s).strip("-")[:26].rstrip("-")
+    if not s:
+        s = "app"
+    if s[0].isdigit():
+        s = ("a-" + s)[:26].rstrip("-")
+    return s
 
 
 def authenticate_cli_request(token=None):
-    """
-    Validates session token and returns the authenticated Frappe user.
-    """
+    """Validate active CLI session token and return the enabled Frappe user email."""
     session_token = get_token_from_request(token)
     if not session_token:
-        frappe.throw(_("Authentication required. Please run 'idlistack login'."), frappe.AuthenticationError)
+        frappe.throw(_("Authentication required. Please log in first."), frappe.AuthenticationError)
 
     sessions = frappe.get_all(
         "CLI-User Session",
         filters={"session_token": session_token, "status": "Active"},
-        fields=["name", "user", "expires_at"]
+        fields=["name", "user", "expires_at"],
     )
     if not sessions:
-        frappe.throw(_("Invalid or expired session. Please run 'idlistack login' again."), frappe.AuthenticationError)
+        frappe.throw(_("Invalid or expired session. Please sign in again."), frappe.AuthenticationError)
 
     session = sessions[0]
     if now_datetime() > session.expires_at:
         frappe.db.set_value("CLI-User Session", session.name, "status", "Expired")
         frappe.db.commit()
-        frappe.throw(_("Session has expired. Please run 'idlistack login'."), frappe.AuthenticationError)
+        frappe.throw(_("Session has expired. Please sign in again."), frappe.AuthenticationError)
 
-    # Update last active timestamp
+    if not frappe.db.get_value("User", session.user, "enabled"):
+        frappe.throw(_("User account is disabled in Frappe."), frappe.AuthenticationError)
+
     frappe.db.set_value("CLI-User Session", session.name, "last_active", now_datetime())
     frappe.db.commit()
-
     return session.user
 
 
 @frappe.whitelist(allow_guest=True)
-def request_kubeconfig(app_name, namespace=None, cluster=None, token=None):
+def request_kubeconfig(app_name=None, namespace=None, cluster=None, token=None):
+    """Locked M2M-only wrapper for backward compatibility; refuses direct user calls."""
+    return request_m2m_kubeconfig(app_name=app_name, namespace=namespace, cluster=cluster, token=token)
+
+
+@frappe.whitelist(allow_guest=True)
+def request_m2m_kubeconfig(app_name=None, slug=None, namespace=None, cluster=None, token=None, max_apps=5, ensure_ns=1):
     """
-    Validates user session and namespace authorization, then requests
-    an ephemeral, namespace-restricted kubeconfig via Teleport Machine-to-Machine.
+    Machine-to-Machine endpoint called ONLY by idlistack-saas-api.
+    1. Verifies M2M Control Plane secret + active Frappe user session.
+    2. Enforces quota and tenant namespace ownership in Frappe.
+    3. Provisions isolated Namespace + RoleBinding via Teleport tbot (if ensure_ns=1).
+    4. Mints a 10-minute Teleport Proxy kubeconfig scoped to that user's K8s identity.
+    5. Logs every mint event to CLI-Audit Log. Never exposes kubeconfig to end users.
     """
+    require_m2m_secret()
     user = authenticate_cli_request(token)
-    
-    target_namespace = sanitize_k8s_namespace(namespace or app_name)
-    clean_app = target_namespace.replace("idlistack-", "", 1)
+    uid = tenant_user_id(user)
+    app_slug = sanitize_app_slug(slug or app_name or "app")
+    ensure_flag = str(ensure_ns).strip().lower() not in ("0", "false", "no")
+    service = TeleportM2MService()
 
+    if not ensure_flag:
+        # Session-scoped ephemeral Teleport kubeconfig for reading pods/logs/env across user's namespaces
+        dummy_ns = sanitize_k8s_namespace(namespace or f"saas-{uid}-{app_slug}")
+        if not dummy_ns.startswith(f"saas-{uid}-"):
+            dummy_ns = f"saas-{uid}-default"
+        result = service.mint_kubeconfig_only(
+            user=user,
+            target_namespace=dummy_ns,
+            cluster_name=cluster,
+            user_id=uid,
+            ensure_user=True,
+        )
+        return {
+            "status": "success",
+            "kubeconfig": result["kubeconfig"],
+            "namespace": dummy_ns,
+            "userId": uid,
+            "expires_in_seconds": result["expires_in_seconds"],
+        }
 
-    # 1. Enforce Namespace-Level Authorization (NS level access)
-    ns_exists = frappe.db.exists("CLI-Namespace", {"namespace_name": target_namespace})
+    target_namespace = sanitize_k8s_namespace(namespace or f"saas-{uid}-{app_slug}")
+    if not target_namespace.startswith(f"saas-{uid}-"):
+        frappe.throw(_("Cross-tenant namespace access denied: {0}").format(target_namespace), frappe.PermissionError)
+
+    max_apps_int = int(max_apps or 5)
+    if max_apps_int <= 0:
+        max_apps_int = 5
+
+    ns_exists = frappe.db.exists("CLI-Namespace", target_namespace)
     if ns_exists:
         ns_doc = frappe.get_doc("CLI-Namespace", target_namespace)
-        is_sys_admin = "System Manager" in frappe.get_roles(user)
-        has_deployments = frappe.db.count("CLI-Deployment", {"cli_namespace": target_namespace, "status": "Deployed"}) > 0
-
-        if ns_doc.owner_user in ["Administrator", None, ""] and not is_sys_admin:
-            # Adopt/bind Administrator-seeded or unassigned namespace to the active developer
-            ns_doc.owner_user = user
-            ns_doc.save(ignore_permissions=True)
+        if ns_doc.owner_user != user and "System Manager" not in frappe.get_roles(user):
+            frappe.get_doc({
+                "doctype": "CLI-Audit Log",
+                "user": user,
+                "action": "get-kubeconfig",
+                "target_namespace": target_namespace,
+                "status": "Denied",
+                "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
+                "timestamp": now_datetime(),
+                "details": f"Denied M2M access to {target_namespace}",
+            }).insert(ignore_permissions=True)
             frappe.db.commit()
-        elif ns_doc.owner_user != user and not is_sys_admin:
-            if not has_deployments:
-                # If namespace is empty and has no running deployments, adopt for current active developer
-                ns_doc.owner_user = user
-                ns_doc.save(ignore_permissions=True)
-                frappe.db.commit()
-            else:
-                # Check if user has their personal tenant namespace to fall back to
-                user_slug = user.split("@")[0].lower().replace(".", "-").replace("_", "-")
-                personal_ns = f"idlistack-{user_slug}"
-                if frappe.db.exists("CLI-Namespace", {"namespace_name": personal_ns, "owner_user": user}):
-                    target_namespace = personal_ns
-                else:
-                    frappe.get_doc({
-                        "doctype": "CLI-Audit Log",
-                        "user": user,
-                        "action": "get-kubeconfig",
-                        "target_namespace": target_namespace,
-                        "status": "Denied",
-                        "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
-                        "timestamp": now_datetime(),
-                        "details": f"Denied unauthorized access attempt to namespace {target_namespace}"
-                    }).insert(ignore_permissions=True)
-                    frappe.db.commit()
-                    frappe.throw(
-                        _("Access Denied: You do not have permissions for namespace '{0}'.").format(target_namespace),
-                        frappe.PermissionError
-                    )
+            frappe.throw(_("Access denied for namespace {0}").format(target_namespace), frappe.PermissionError)
+        if ns_doc.status != "Active":
+            ns_doc.status = "Active"
+            ns_doc.save(ignore_permissions=True)
     else:
-        # Provision namespace record for the user
-        service = TeleportM2MService()
+        active_cnt = frappe.db.count(
+            "CLI-Namespace",
+            {"owner_user": user, "status": "Active", "namespace_name": ["like", f"saas-{uid}-%"]},
+        )
+        if active_cnt >= max_apps_int and "System Manager" not in frappe.get_roles(user):
+            frappe.throw(
+                _("Quota reached: maximum {0} apps per account (delete an old app first)").format(max_apps_int),
+                frappe.PermissionError,
+            )
         cluster_info = service.get_cluster_info(cluster)
-        ns_doc = frappe.get_doc({
+        frappe.get_doc({
             "doctype": "CLI-Namespace",
             "namespace_name": target_namespace,
-            "cluster": cluster_info.get("name") or cluster_info.get("cluster_name"),
+            "cluster": cluster_info.get("name") or cluster_info.get("cluster_name") or "k3s-default",
             "owner_user": user,
-            "status": "Active"
-        })
-        ns_doc.insert(ignore_permissions=True)
+            "status": "Active",
+            "teleport_role": "idlistack-tenant-m2m",
+        }).insert(ignore_permissions=True)
         frappe.db.commit()
 
-    # 2. Invoke Teleport M2M Service for Ephemeral Scoped Kubeconfig
-    teleport_svc = TeleportM2MService()
-    result = teleport_svc.generate_scoped_kubeconfig(user, target_namespace, cluster)
+    result = service.generate_scoped_kubeconfig(
+        user=user,
+        target_namespace=target_namespace,
+        cluster_name=cluster,
+        user_id=uid,
+        slug=app_slug,
+    )
 
-    # 3. Log to Audit Log
     frappe.get_doc({
         "doctype": "CLI-Audit Log",
         "user": user,
@@ -130,7 +164,7 @@ def request_kubeconfig(app_name, namespace=None, cluster=None, token=None):
         "status": "Success",
         "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
         "timestamp": now_datetime(),
-        "details": f"Issued scoped ephemeral kubeconfig for app '{app_name}' (TTL: {result.get('expires_in_seconds', 1800)}s)"
+        "details": f"M2M issued ephemeral Teleport kubeconfig for '{app_slug}' (user={uid}, ttl={result['expires_in_seconds']}s)",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
@@ -138,29 +172,126 @@ def request_kubeconfig(app_name, namespace=None, cluster=None, token=None):
         "status": "success",
         "kubeconfig": result["kubeconfig"],
         "namespace": target_namespace,
-        "expires_in_seconds": result.get("expires_in_seconds", 1800)
+        "userId": uid,
+        "expires_in_seconds": result["expires_in_seconds"],
     }
 
 
 @frappe.whitelist(allow_guest=True)
+def m2m_record_deployment(app_name=None, slug=None, namespace=None, image_tag=None, status="Deployed", access_url="", replicas=1, running_replicas=1, rollout_log="", token=None):
+    """Records a completed M2M deployment into Frappe CLI-Deployment and CLI-Audit Log."""
+    require_m2m_secret()
+    user = authenticate_cli_request(token)
+    uid = tenant_user_id(user)
+    app_slug = sanitize_app_slug(slug or app_name or "app")
+    target_namespace = sanitize_k8s_namespace(namespace or f"saas-{uid}-{app_slug}")
+    if not target_namespace.startswith(f"saas-{uid}-"):
+        frappe.throw(_("Invalid namespace ownership"), frappe.PermissionError)
+
+    if not frappe.db.exists("CLI-Namespace", target_namespace):
+        cluster_info = TeleportM2MService().get_cluster_info()
+        frappe.get_doc({
+            "doctype": "CLI-Namespace",
+            "owner": user,
+            "namespace_name": target_namespace,
+            "cluster": cluster_info.get("name") or cluster_info.get("cluster_name") or "k3s-default",
+            "owner_user": user,
+            "status": "Active",
+            "teleport_role": "idlistack-tenant-m2m",
+        }).insert(ignore_permissions=True)
+
+    dep_doc = frappe.get_doc({
+        "doctype": "CLI-Deployment",
+        "owner": user,
+        "app_name": app_name or app_slug,
+        "cli_namespace": target_namespace,
+        "user": user,
+        "image_tag": image_tag or "latest",
+        "helm_release_name": app_slug,
+        "status": status,
+        "replicas": int(replicas or 1),
+        "running_replicas": int(running_replicas or 0),
+        "access_url": access_url or "",
+        "deployed_at": now_datetime(),
+        "rollout_log": (rollout_log or "")[:65000],
+    })
+    dep_doc.insert(ignore_permissions=True)
+
+    frappe.get_doc({
+        "doctype": "CLI-Audit Log",
+        "owner": user,
+        "user": user,
+        "action": "deploy",
+        "target_namespace": target_namespace,
+        "status": "Success" if status in ("Deployed", "Running") else "Error",
+        "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
+        "timestamp": now_datetime(),
+        "details": f"M2M Teleport deploy '{app_slug}' -> {status} ({access_url})",
+    }).insert(ignore_permissions=True)
+    frappe.db.commit()
+
+    return {"status": "success", "deployment_id": dep_doc.name}
+
+
+@frappe.whitelist(allow_guest=True)
+def m2m_teardown_namespace(app_name=None, slug=None, namespace=None, token=None):
+    """Deletes a tenant namespace via Teleport tbot and marks Frappe records Stopped/Terminating."""
+    require_m2m_secret()
+    user = authenticate_cli_request(token)
+    uid = tenant_user_id(user)
+    app_slug = sanitize_app_slug(slug or app_name or "app")
+    target_namespace = sanitize_k8s_namespace(namespace or f"saas-{uid}-{app_slug}")
+
+    if not target_namespace.startswith(f"saas-{uid}-"):
+        frappe.throw(_("Forbidden: namespace does not belong to user"), frappe.PermissionError)
+
+    if frappe.db.exists("CLI-Namespace", target_namespace):
+        ns_doc = frappe.get_doc("CLI-Namespace", target_namespace)
+        if ns_doc.owner_user != user and "System Manager" not in frappe.get_roles(user):
+            frappe.throw(_("Forbidden"), frappe.PermissionError)
+
+    TeleportM2MService().delete_tenant_namespace(target_namespace)
+
+    deps = frappe.get_all("CLI-Deployment", filters={"cli_namespace": target_namespace}, fields=["name"])
+    for dep in deps:
+        frappe.db.set_value("CLI-Deployment", dep.name, "status", "Stopped")
+
+    if frappe.db.exists("CLI-Namespace", target_namespace):
+        frappe.db.set_value("CLI-Namespace", target_namespace, "status", "Terminating")
+
+    frappe.get_doc({
+        "doctype": "CLI-Audit Log",
+        "owner": user,
+        "user": user,
+        "action": "down",
+        "target_namespace": target_namespace,
+        "status": "Success",
+        "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
+        "timestamp": now_datetime(),
+        "details": f"M2M teardown via Teleport tbot for {target_namespace}",
+    }).insert(ignore_permissions=True)
+    frappe.db.commit()
+
+    return {"status": "success", "namespace": target_namespace}
+
+
+@frappe.whitelist(allow_guest=True)
 def record_deployment(app_name, namespace, image_tag, helm_release_name, status, access_url=None, rollout_log=None, token=None):
-    """
-    Records deployment status and metadata in Frappe for tracking and auditing.
-    """
+    """Legacy wrapper — requires M2M secret so only Control Plane updates deployment records."""
+    require_m2m_secret()
     user = authenticate_cli_request(token)
     target_namespace = sanitize_k8s_namespace(namespace or app_name)
     clean_app = app_name or target_namespace.replace("idlistack-", "", 1)
 
     if not frappe.db.exists("CLI-Namespace", target_namespace):
-        service = TeleportM2MService()
-        cluster_info = service.get_cluster_info()
+        cluster_info = TeleportM2MService().get_cluster_info()
         frappe.get_doc({
             "doctype": "CLI-Namespace",
             "owner": user,
             "namespace_name": target_namespace,
             "cluster": cluster_info.get("name") or cluster_info.get("cluster_name"),
             "owner_user": user,
-            "status": "Active"
+            "status": "Active",
         }).insert(ignore_permissions=True)
         frappe.db.commit()
 
@@ -175,7 +306,7 @@ def record_deployment(app_name, namespace, image_tag, helm_release_name, status,
         "status": status,
         "access_url": access_url or "",
         "deployed_at": now_datetime(),
-        "rollout_log": (rollout_log or "")[:65000]
+        "rollout_log": (rollout_log or "")[:65000],
     })
     dep_doc.insert(ignore_permissions=True)
 
@@ -188,29 +319,24 @@ def record_deployment(app_name, namespace, image_tag, helm_release_name, status,
         "status": "Success" if status == "Deployed" else "Error",
         "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
         "timestamp": now_datetime(),
-        "details": f"Application '{clean_app}' status: {status} at URL {access_url or 'N/A'}"
+        "details": f"Application '{clean_app}' status: {status} at URL {access_url or 'N/A'}",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
-    return {
-        "status": "success",
-        "deployment_id": dep_doc.name
-    }
+    return {"status": "success", "deployment_id": dep_doc.name}
 
 
 @frappe.whitelist(allow_guest=True)
 def record_teardown(app_name, namespace=None, token=None):
-    """
-    Records teardown of application deployment and updates active deployments to Stopped.
-    """
+    """Legacy wrapper — requires M2M secret."""
+    require_m2m_secret()
     user = authenticate_cli_request(token)
     target_namespace = sanitize_k8s_namespace(namespace or app_name)
-    
-    # Update active deployments to Stopped
+
     deployments = frappe.get_all(
         "CLI-Deployment",
         filters={"cli_namespace": target_namespace, "status": "Deployed"},
-        fields=["name"]
+        fields=["name"],
     )
     for dep in deployments:
         frappe.db.set_value("CLI-Deployment", dep.name, "status", "Stopped")
@@ -219,12 +345,12 @@ def record_teardown(app_name, namespace=None, token=None):
         "doctype": "CLI-Audit Log",
         "owner": user,
         "user": user,
-        "action": "teardown",
+        "action": "down",
         "target_namespace": target_namespace,
         "status": "Success",
         "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1"),
         "timestamp": now_datetime(),
-        "details": f"Application '{app_name}' torn down in namespace {target_namespace}"
+        "details": f"Application '{app_name}' torn down in namespace {target_namespace}",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 

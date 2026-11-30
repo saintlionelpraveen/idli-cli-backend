@@ -3,8 +3,8 @@ import secrets
 import urllib.parse
 import frappe
 from frappe import _
-from frappe.auth import LoginManager
 from frappe.utils import add_to_date, now_datetime
+from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
 
 def get_token_from_request(token=None):
@@ -16,19 +16,50 @@ def get_token_from_request(token=None):
             if cli_header:
                 return cli_header.strip()
             auth_header = frappe.get_request_header("Authorization")
-            if auth_header and auth_header.startswith("Token "):
-                return auth_header[6:].strip()
+            if auth_header:
+                if auth_header.startswith("Token "):
+                    return auth_header[6:].strip()
+                if auth_header.lower().startswith("bearer "):
+                    return auth_header[7:].strip()
         except Exception:
             pass
     return None
+
+
+def _user_role(user_email: str) -> str:
+    try:
+        if "System Manager" in frappe.get_roles(user_email):
+            return "admin"
+    except Exception:
+        pass
+    return "user"
+
+
+def _issue_session(user_email: str, device_id: str, client_version: str) -> tuple[str, str]:
+    token = secrets.token_urlsafe(48)
+    expires_at = add_to_date(now_datetime(), days=30)
+    ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
+
+    session_doc = frappe.get_doc({
+        "doctype": "CLI-User Session",
+        "user": user_email,
+        "session_token": token,
+        "device_id": device_id,
+        "ip_address": ip_addr,
+        "client_version": client_version,
+        "status": "Active",
+        "expires_at": expires_at,
+        "last_active": now_datetime(),
+    })
+    session_doc.insert(ignore_permissions=True)
+    return token, str(expires_at)
 
 
 @frappe.whitelist(allow_guest=True)
 def login_portal(callback=None, device_id=None, client_version=None):
     """
     Browser-based login portal for IdliStack CLI.
-    Redirects to the modern React authentication & registration page (/cli_login).
-    If already authenticated in Frappe session, directly issues token and redirects to callback.
+    Redirects to the modern authentication & registration page (/cli_login).
     """
     params = {}
     if callback:
@@ -45,26 +76,10 @@ def login_portal(callback=None, device_id=None, client_version=None):
         frappe.local.response["location"] = target
         return
 
-    # User is already logged in to Frappe
     user = frappe.session.user
-    token = secrets.token_urlsafe(48)
-    expires_at = add_to_date(now_datetime(), days=30)
+    token, expires_at = _issue_session(user, device_id or "CLI-BrowserSession", client_version or "2.0.0")
     ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
 
-    session_doc = frappe.get_doc({
-        "doctype": "CLI-User Session",
-        "user": user,
-        "session_token": token,
-        "device_id": device_id or "CLI-BrowserSession",
-        "ip_address": ip_addr,
-        "client_version": client_version or "1.14.0",
-        "status": "Active",
-        "expires_at": expires_at,
-        "last_active": now_datetime()
-    })
-    session_doc.insert(ignore_permissions=True)
-
-    # Log to CLI-Audit Log
     frappe.get_doc({
         "doctype": "CLI-Audit Log",
         "user": user,
@@ -72,7 +87,7 @@ def login_portal(callback=None, device_id=None, client_version=None):
         "status": "Success",
         "ip_address": ip_addr,
         "timestamp": now_datetime(),
-        "details": f"CLI user {user} authenticated via active browser session"
+        "details": f"CLI user {user} authenticated via active browser session",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
@@ -80,34 +95,31 @@ def login_portal(callback=None, device_id=None, client_version=None):
         cb_params = urllib.parse.urlencode({
             "token": token,
             "user": user,
-            "expires_at": str(expires_at)
+            "expires_at": expires_at,
         })
         separator = "&" if "?" in callback else "?"
-        destination = f"{callback}{separator}{cb_params}"
         frappe.local.response["type"] = "redirect"
-        frappe.local.response["location"] = destination
+        frappe.local.response["location"] = f"{callback}{separator}{cb_params}"
         return
 
-    # Direct browser feedback if no callback URL supplied
     redirect_query = urllib.parse.urlencode(params)
     frappe.local.response["type"] = "redirect"
     frappe.local.response["location"] = f"/cli_login?{redirect_query}" if redirect_query else "/cli_login"
 
 
-@frappe.whitelist(allow_guest=True)
-def cli_register_api(email=None, password=None, full_name=None, device_id=None, client_version=None):
-    """
-    Creates a new user account dynamically in Frappe and returns an active CLI session token.
-    """
+def _create_frappe_user(email: str, password: str, full_name: str = "") -> str:
     if not email or not password:
         frappe.throw(_("Email and password are required"), frappe.ValidationError)
 
     email = email.strip().lower()
+    if len(password) < 6:
+        frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
+
     if frappe.db.exists("User", email):
         frappe.throw(_("An account with email '{0}' already exists. Please sign in.").format(email), frappe.DuplicateEntryError)
 
     names = (full_name or "").strip().split(" ", 1)
-    first_name = names[0] if names else email.split("@")[0]
+    first_name = names[0] if names and names[0] else email.split("@")[0]
     last_name = names[1] if len(names) > 1 else ""
 
     user_doc = frappe.get_doc({
@@ -118,45 +130,24 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
         "enabled": 1,
         "send_welcome_email": 0,
         "user_type": "System User",
-        "roles": [{"role": "Desk User"}]
+        "roles": [{"role": "Desk User"}],
     })
     user_doc.insert(ignore_permissions=True)
 
     from frappe.utils.password import update_password
     update_password(email, password)
+    return email
 
-    # Issue CLI-User Session
-    token = secrets.token_urlsafe(48)
-    expires_at = add_to_date(now_datetime(), days=30)
+
+@frappe.whitelist(allow_guest=True)
+def cli_register_api(email=None, password=None, full_name=None, device_id=None, client_version=None):
+    """Creates a new user account in Frappe and provisions Teleport M2M identity."""
+    email = _create_frappe_user(email, password, full_name or "")
+    uid = tenant_user_id(email)
+    TeleportM2MService().ensure_teleport_user(email, uid)
+
+    token, expires_at = _issue_session(email, device_id or "CLI-WebRegister", client_version or "2.0.0")
     ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
-
-    session_doc = frappe.get_doc({
-        "doctype": "CLI-User Session",
-        "user": email,
-        "session_token": token,
-        "device_id": device_id or "CLI-WebRegister",
-        "ip_address": ip_addr,
-        "client_version": client_version or "1.14.0",
-        "status": "Active",
-        "expires_at": expires_at,
-        "last_active": now_datetime()
-    })
-    session_doc.insert(ignore_permissions=True)
-
-    # Automatically provision default namespace for the user
-    user_slug = email.split("@")[0].lower().replace(".", "-").replace("_", "-")
-    default_ns = f"idlistack-{user_slug}"
-    if not frappe.db.exists("CLI-Namespace", {"namespace_name": default_ns}):
-        from idli_cli.services.teleport import TeleportM2MService
-        svc = TeleportM2MService()
-        cluster_info = svc.get_cluster_info()
-        frappe.get_doc({
-            "doctype": "CLI-Namespace",
-            "namespace_name": default_ns,
-            "cluster": cluster_info.get("name") or cluster_info.get("cluster_name") or "k3s-default",
-            "owner_user": email,
-            "status": "Active"
-        }).insert(ignore_permissions=True)
 
     frappe.get_doc({
         "doctype": "CLI-Audit Log",
@@ -165,7 +156,7 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
         "status": "Success",
         "ip_address": ip_addr,
         "timestamp": now_datetime(),
-        "details": f"Account created and dynamic session minted for {email}"
+        "details": f"Account created in Frappe and Teleport tenant identity mapped (tenant={uid})",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
@@ -173,41 +164,37 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
         "status": "success",
         "token": token,
         "user": email,
-        "expires_at": str(expires_at),
-        "namespace": default_ns
+        "userId": uid,
+        "email": email,
+        "role": _user_role(email),
+        "expires_at": expires_at,
     }
 
 
 @frappe.whitelist(allow_guest=True)
 def cli_login_api(username=None, password=None, device_id=None, client_version=None):
-    """
-    Direct terminal & React authentication API.
-    """
+    """Authenticates a user in Frappe and syncs their Teleport tenant identity."""
     if not username or not password:
         frappe.throw(_("Username and password are required"), frappe.AuthenticationError)
 
     from frappe.utils.password import check_password
     try:
-        user = check_password(username.strip(), password)
+        user = check_password(username.strip().lower(), password)
     except Exception:
-        frappe.throw(_("Invalid username or password"), frappe.AuthenticationError)
+        try:
+            user = check_password(username.strip(), password)
+        except Exception:
+            frappe.throw(_("Invalid email or password"), frappe.AuthenticationError)
 
-    token = secrets.token_urlsafe(48)
-    expires_at = add_to_date(now_datetime(), days=30)
+    enabled = frappe.db.get_value("User", user, "enabled")
+    if not enabled:
+        frappe.throw(_("Account is disabled in Frappe"), frappe.AuthenticationError)
+
+    uid = tenant_user_id(user)
+    TeleportM2MService().ensure_teleport_user(user, uid)
+
+    token, expires_at = _issue_session(user, device_id or "CLI-Direct", client_version or "2.0.0")
     ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
-
-    session_doc = frappe.get_doc({
-        "doctype": "CLI-User Session",
-        "user": user,
-        "session_token": token,
-        "device_id": device_id or "CLI-Direct",
-        "ip_address": ip_addr,
-        "client_version": client_version or "1.14.0",
-        "status": "Active",
-        "expires_at": expires_at,
-        "last_active": now_datetime()
-    })
-    session_doc.insert(ignore_permissions=True)
 
     frappe.get_doc({
         "doctype": "CLI-Audit Log",
@@ -216,39 +203,51 @@ def cli_login_api(username=None, password=None, device_id=None, client_version=N
         "status": "Success",
         "ip_address": ip_addr,
         "timestamp": now_datetime(),
-        "details": f"CLI login successful for user {user}"
+        "details": f"User logged in via Frappe Auth (tenant={uid})",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
-    # Get allowed namespaces
-    is_sys_admin = "System Manager" in frappe.get_roles(user)
-    if is_sys_admin:
-        namespaces = frappe.get_all(
-            "CLI-Namespace",
-            filters={"status": "Active"},
-            pluck="namespace_name"
-        )
-    else:
-        namespaces = frappe.get_all(
-            "CLI-Namespace",
-            filters={"owner_user": user, "status": "Active"},
-            pluck="namespace_name"
-        )
+    is_sys_admin = _user_role(user) == "admin"
+    filters = {"status": "Active"} if is_sys_admin else {"owner_user": user, "status": "Active"}
+    namespaces = frappe.get_all("CLI-Namespace", filters=filters, pluck="namespace_name")
 
     return {
         "status": "success",
         "token": token,
         "user": user,
-        "expires_at": str(expires_at),
-        "allowed_namespaces": namespaces
+        "userId": uid,
+        "email": user,
+        "role": "admin" if is_sys_admin else "user",
+        "expires_at": expires_at,
+        "allowed_namespaces": namespaces,
     }
 
 
 @frappe.whitelist(allow_guest=True)
+def m2m_register(email=None, password=None, full_name=None):
+    """Machine-to-Machine endpoint called exclusively by the SaaS Control Plane."""
+    require_m2m_secret()
+    res = cli_register_api(email=email, password=password, full_name=full_name, device_id="SaaS-ControlPlane", client_version="2.0.0")
+    return res
+
+
+@frappe.whitelist(allow_guest=True)
+def m2m_login(email=None, username=None, password=None):
+    """Machine-to-Machine login called exclusively by the SaaS Control Plane."""
+    require_m2m_secret()
+    return cli_login_api(username=email or username, password=password, device_id="SaaS-ControlPlane", client_version="2.0.0")
+
+
+@frappe.whitelist(allow_guest=True)
+def m2m_verify(token=None):
+    """Machine-to-Machine session & Frappe User status verification."""
+    require_m2m_secret()
+    return verify_session(token=token)
+
+
+@frappe.whitelist(allow_guest=True)
 def verify_session(token=None):
-    """
-    Verifies that a CLI session token is active and valid.
-    """
+    """Verifies that a CLI session token is active, unexpired, and user is enabled."""
     session_token = get_token_from_request(token)
     if not session_token:
         frappe.throw(_("Missing session token"), frappe.AuthenticationError)
@@ -256,7 +255,7 @@ def verify_session(token=None):
     sessions = frappe.get_all(
         "CLI-User Session",
         filters={"session_token": session_token, "status": "Active"},
-        fields=["name", "user", "expires_at", "status"]
+        fields=["name", "user", "expires_at", "status"],
     )
     if not sessions:
         frappe.throw(_("Invalid or expired session token"), frappe.AuthenticationError)
@@ -267,38 +266,31 @@ def verify_session(token=None):
         frappe.db.commit()
         frappe.throw(_("Session token has expired. Please log in again."), frappe.AuthenticationError)
 
-    # Update last active
+    if not frappe.db.get_value("User", session.user, "enabled"):
+        frappe.throw(_("Account has been disabled in Frappe"), frappe.AuthenticationError)
+
     frappe.db.set_value("CLI-User Session", session.name, "last_active", now_datetime())
     frappe.db.commit()
 
-    # Get allowed namespaces
-    is_sys_admin = "System Manager" in frappe.get_roles(session.user)
-    if is_sys_admin:
-        namespaces = frappe.get_all(
-            "CLI-Namespace",
-            filters={"status": "Active"},
-            pluck="namespace_name"
-        )
-    else:
-        namespaces = frappe.get_all(
-            "CLI-Namespace",
-            filters={"owner_user": session.user, "status": "Active"},
-            pluck="namespace_name"
-        )
+    uid = tenant_user_id(session.user)
+    role = _user_role(session.user)
+    filters = {"status": "Active"} if role == "admin" else {"owner_user": session.user, "status": "Active"}
+    namespaces = frappe.get_all("CLI-Namespace", filters=filters, pluck="namespace_name")
 
     return {
         "valid": True,
         "user": session.user,
+        "email": session.user,
+        "userId": uid,
+        "role": role,
         "allowed_namespaces": namespaces,
-        "expires_at": str(session.expires_at)
+        "expires_at": str(session.expires_at),
     }
 
 
 @frappe.whitelist(allow_guest=True)
 def cli_logout(token=None):
-    """
-    Revokes the active CLI session token.
-    """
+    """Revokes the active CLI session token."""
     session_token = get_token_from_request(token)
     if not session_token:
         return {"status": "ok"}
@@ -306,7 +298,7 @@ def cli_logout(token=None):
     sessions = frappe.get_all(
         "CLI-User Session",
         filters={"session_token": session_token},
-        fields=["name", "user"]
+        fields=["name", "user"],
     )
     if sessions:
         frappe.db.set_value("CLI-User Session", sessions[0].name, "status", "Revoked")
@@ -317,7 +309,7 @@ def cli_logout(token=None):
             "status": "Success",
             "ip_address": getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1",
             "timestamp": now_datetime(),
-            "details": "CLI user logged out"
+            "details": "CLI user logged out",
         }).insert(ignore_permissions=True)
         frappe.db.commit()
 
