@@ -16,6 +16,19 @@
   }
 }
 
+@keyframes idliShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.idli-shimmer {
+  animation: idliShimmer 1.6s infinite ease-in-out;
+}
+
 /* Subtle thin scrollbar matching minimal workspace aesthetic */
 ::-webkit-scrollbar {
   width: 6px;

@@ -138,6 +138,9 @@ export default function App() {
   const auditLogs = bootstrap?.auditLogs || [];
   const sessions = bootstrap?.sessions || [];
   const nodes = bootstrap?.nodes || [];
+  const alerts = bootstrap?.alerts || [];
+  const controlPlane = bootstrap?.controlPlane || null;
+  const deployStats = bootstrap?.deployStats || null;
 
   const defaultMaxApps = Number(viewer?.maxApps || 5);
   const quotaByOwner = useMemo(() => {
@@ -286,6 +289,9 @@ export default function App() {
               workspaces={workspaces}
               deployments={deployments}
               nodes={nodes}
+              alerts={alerts}
+              controlPlane={controlPlane}
+              deployStats={deployStats}
               auditLogs={auditLogs}
               onOpenDeployments={() => selectTab('deployments')}
               onInspectDeployment={(dep, tabName) => {

@@ -21,7 +21,7 @@ export function WorkspacesView({
         </h1>
         <p className="text-[13px] text-slate-700 mt-1">
           {isAdmin
-            ? 'Inspect isolated user workspaces, active quotas, and Teleport RBAC namespace mappings across the cluster.'
+            ? 'Inspect isolated user workspaces, live resource footprints, quotas, and deploy reliability across the fleet.'
             : 'Every application you deploy stays isolated inside your private workspace with clear quota tracking.'}
         </p>
       </div>
@@ -32,7 +32,7 @@ export function WorkspacesView({
           const isSelected = activeWorkspace === ws.email || activeWorkspace === ws.user;
           const maxApps = Number(ws.maxApps || 5);
           const activeApps = Number(ws.activeApps || 0);
-          const quotaLeft = Math.max(0, maxApps - activeApps);
+          const quotaLeft = ws.quotaLeft ?? Math.max(0, maxApps - activeApps);
           const pct = Math.min(100, Math.round((activeApps / maxApps) * 100));
 
           return (
@@ -80,6 +80,24 @@ export function WorkspacesView({
                   </div>
                 </div>
 
+                {/* Live Compute & Deploy Stats */}
+                <div className="mt-4 grid grid-cols-2 gap-2.5 text-[11.5px]">
+                  <div className="px-3 py-2 rounded-lg bg-slate-50 border border-[#F1F3F5]">
+                    <div className="text-slate-400">Deploy Success</div>
+                    <div className="font-semibold text-slate-800 mt-0.5">
+                      {(ws.totalDeploys || 0) > 0 ? `${ws.successRatePct ?? 100}% (${ws.totalDeploys})` : '— (0 deploys)'}
+                    </div>
+                  </div>
+                  <div className="px-3 py-2 rounded-lg bg-slate-50 border border-[#F1F3F5]">
+                    <div className="text-slate-400">{isAdmin ? 'Live Memory / CPU' : 'Active Apps'}</div>
+                    <div className="font-semibold text-slate-800 mt-0.5 truncate">
+                      {isAdmin
+                        ? `${ws.memUsedMi || 0} Mi · ${ws.cpuUsedM || 0}m`
+                        : `${activeApps} deployed`}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Namespaces */}
                 <div className="mt-4 space-y-1.5">
                   <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
@@ -105,8 +123,8 @@ export function WorkspacesView({
               <div className="pt-4 mt-4 border-t border-[#F1F3F5] flex items-center justify-between">
                 <span className="text-[12px] text-slate-500">
                   {isAdmin
-                    ? `${ws.runningReplicas || 0} pods running`
-                    : `${activeApps} deployed app${activeApps === 1 ? '' : 's'}`}
+                    ? `${ws.runningReplicas || 0} pods running${ws.storageGi ? ` · ${ws.storageGi} GiB` : ''}`
+                    : `${quotaLeft} slot${quotaLeft === 1 ? '' : 's'} remaining`}
                 </span>
                 <button
                   type="button"

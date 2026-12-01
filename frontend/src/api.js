@@ -279,7 +279,7 @@ export async function packFilesToZip(entries) {
   };
 }
 
-export async function deployArchiveStream({ appName, port, archiveBytes, onLog, signal }) {
+export async function deployArchiveStream({ appName, port, archiveBytes, onLog, onProgress, signal }) {
   let token = getStoredToken();
   if (!token) {
     const sess = await getSession();
@@ -295,90 +295,199 @@ export async function deployArchiveStream({ appName, port, archiveBytes, onLog, 
     params.set('port', String(Number(port)));
   }
 
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/octet-stream',
-    'X-IdliStack-App': slug,
-  };
-  if (port && Number(port) > 0) {
-    headers['X-IdliStack-Port'] = String(Number(port));
-  }
+  const url = `${getDeployUrl()}?${params.toString()}`;
 
-  const res = await fetch(`${getDeployUrl()}?${params.toString()}`, {
-    method: 'POST',
-    headers,
-    body: archiveBytes,
-    signal,
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.setRequestHeader('X-IdliStack-App', slug);
+    if (port && Number(port) > 0) {
+      xhr.setRequestHeader('X-IdliStack-Port', String(Number(port)));
+    }
+
+    let settled = false;
+    let lastOffset = 0;
+    let tailBuf = '';
+    let finalResult = null;
+    let currentPercent = 15;
+    let buildStepCount = 0;
+
+    const emitProgress = (stage, percent, detail, stackInfo = null) => {
+      currentPercent = Math.max(currentPercent, Math.min(100, Math.round(percent)));
+      if (onProgress) {
+        onProgress({ stage, percent: currentPercent, detail, stackInfo });
+      }
+    };
+
+    const handleLogLine = (line) => {
+      if (onLog) onLog(line);
+      const low = line.toLowerCase();
+      if (low.includes('workspace extracted') || low.includes('detecting stack')) {
+        emitProgress('detecting', 38, 'Inspecting files and detecting runtime stack...');
+      } else if (low.includes('detected stack=')) {
+        const stackMatch = line.match(/stack=([^\s]+)(?:\s+runtime=([^\s]*))?(?:\s+port=(\d+))?/i);
+        const stackInfo = stackMatch
+          ? {
+              stack: stackMatch[1],
+              runtime: stackMatch[2] || '',
+              port: stackMatch[3] || '',
+            }
+          : null;
+        emitProgress(
+          'detecting',
+          46,
+          stackInfo
+            ? `Detected ${stackInfo.stack.toUpperCase()}${stackInfo.runtime ? ` ${stackInfo.runtime}` : ''}`
+            : 'Runtime detected cleanly',
+          stackInfo
+        );
+      } else if (low.includes('waiting for available builder slot')) {
+        emitProgress('building', 49, 'Acquiring cluster builder slot...');
+      } else if (low.includes('building & pushing oci image')) {
+        emitProgress('building', 52, 'Compiling container build plan...');
+      } else if (/^#\d+\s/.test(line.trim())) {
+        buildStepCount += 1;
+        const pct = Math.min(82, 52 + buildStepCount * 2.5);
+        const stageMsg = low.includes('pushing')
+          ? 'Pushing image layers to cluster registry...'
+          : low.includes('exporting')
+          ? 'Packaging optimized OCI image...'
+          : 'Building application layers & dependencies...';
+        emitProgress('building', pct, stageMsg);
+      } else if (low.includes('oci image built & pushed cleanly')) {
+        emitProgress('deploying', 85, 'Image ready — scheduling cluster rollout...');
+      } else if (low.includes('scheduling') || low.includes('applying kubernetes resources')) {
+        emitProgress('deploying', 90, 'Provisioning isolated workspace & routes...');
+      } else if (low.includes('waiting for container startup')) {
+        emitProgress('deploying', 95, 'Starting containers & running health probes...');
+      }
+    };
+
+    const parseChunkText = (chunk) => {
+      tailBuf += chunk;
+      const blocks = tailBuf.split(/\r?\n\r?\n/);
+      tailBuf = blocks.pop() || '';
+      for (const block of blocks) {
+        if (!block.trim()) continue;
+        const lines = block.split(/\r?\n/);
+        const dataLines = [];
+        for (const l of lines) {
+          if (l.startsWith('data:')) dataLines.push(l.slice(5).trimStart());
+        }
+        if (dataLines.length === 0) continue;
+        const raw = dataLines.join('\n').trim();
+        if (!raw || raw === '[DONE]') continue;
+        let ev;
+        try {
+          ev = JSON.parse(raw);
+        } catch {
+          handleLogLine(raw);
+          continue;
+        }
+        if (ev.type === 'log' && ev.text) {
+          handleLogLine(ev.text);
+        } else if (ev.type === 'error') {
+          throw new Error(ev.message || 'Deployment failed');
+        } else if (ev.type === 'done' || ev.url || ev.app) {
+          finalResult = ev;
+        }
+      }
+    };
+
+    const finishErr = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        xhr.abort();
+        const abortErr = new Error('Deployment cancelled');
+        abortErr.name = 'AbortError';
+        return finishErr(abortErr);
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          xhr.abort();
+          const abortErr = new Error('Deployment cancelled');
+          abortErr.name = 'AbortError';
+          finishErr(abortErr);
+        },
+        { once: true }
+      );
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        const ratio = ev.loaded / ev.total;
+        const pct = 15 + ratio * 20; // 15% -> 35%
+        emitProgress(
+          'uploading',
+          pct,
+          `Uploading project workspace (${Math.round(ratio * 100)}%)...`
+        );
+      }
+    };
+
+    xhr.upload.onload = () => {
+      emitProgress('detecting', 36, 'Upload complete — inspecting project files...');
+    };
+
+    xhr.onprogress = () => {
+      if (xhr.status >= 400) return;
+      const fresh = xhr.responseText.slice(lastOffset);
+      lastOffset = xhr.responseText.length;
+      if (fresh) {
+        try {
+          parseChunkText(fresh);
+        } catch (err) {
+          xhr.abort();
+          finishErr(err);
+        }
+      }
+    };
+
+    xhr.onload = () => {
+      if (settled) return;
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const txt = xhr.responseText || '';
+        let msg = `Deploy failed (${xhr.status})`;
+        try {
+          const j = JSON.parse(txt);
+          if (j?.error) msg = j.error;
+        } catch {
+          if (txt.trim()) msg = txt.trim();
+        }
+        return finishErr(new Error(msg));
+      }
+      const remaining = xhr.responseText.slice(lastOffset);
+      lastOffset = xhr.responseText.length;
+      try {
+        if (remaining || tailBuf.trim()) {
+          parseChunkText((remaining || '') + '\n\n');
+        }
+        emitProgress('done', 100, 'Application deployed and live!');
+        settled = true;
+        resolve(finalResult || { ok: true });
+      } catch (err) {
+        finishErr(err);
+      }
+    };
+
+    xhr.onerror = () => finishErr(new Error('Network error while communicating with cluster build gateway'));
+    xhr.onabort = () => {
+      const abortErr = new Error('Deployment cancelled');
+      abortErr.name = 'AbortError';
+      finishErr(abortErr);
+    };
+
+    emitProgress('uploading', 15, 'Starting secure upload...');
+    xhr.send(archiveBytes);
   });
-
-  if (!res.ok) {
-    const txt = await res.text();
-    let msg = `Deploy failed (${res.status})`;
-    try {
-      const j = JSON.parse(txt);
-      if (j?.error) msg = j.error;
-    } catch {
-      if (txt) msg = txt;
-    }
-    throw new Error(msg);
-  }
-
-  const ctype = (res.headers.get('content-type') || '').toLowerCase();
-  if (!ctype.includes('text/event-stream') || !res.body) {
-    return await res.json().catch(() => ({ ok: true }));
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder('utf-8');
-  let buffer = '';
-  let finalResult = null;
-
-  const processEvent = (block) => {
-    const lines = block.split(/\r?\n/);
-    const dataLines = [];
-    for (const line of lines) {
-      if (line.startsWith('data:')) {
-        dataLines.push(line.slice(5).trimStart());
-      }
-    }
-    if (dataLines.length === 0) return;
-    const raw = dataLines.join('\n').trim();
-    if (!raw || raw === '[DONE]') return;
-
-    let ev;
-    try {
-      ev = JSON.parse(raw);
-    } catch {
-      if (onLog) onLog(raw);
-      return;
-    }
-
-    if (ev.type === 'log' && ev.text) {
-      if (onLog) onLog(ev.text);
-    } else if (ev.type === 'error') {
-      throw new Error(ev.message || 'Deployment failed');
-    } else if (ev.type === 'done' || ev.url || ev.app) {
-      finalResult = ev;
-    }
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (value) {
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() || '';
-      for (const part of parts) {
-        if (part.trim()) processEvent(part);
-      }
-    }
-    if (done) {
-      if (buffer.trim()) processEvent(buffer);
-      break;
-    }
-  }
-
-  return finalResult || { ok: true };
 }
 
 export function formatRelativeTime(value) {

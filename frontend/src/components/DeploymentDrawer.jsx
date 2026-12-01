@@ -4,9 +4,11 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   Copy,
   Cpu,
   Globe,
+  HardDrive,
   Play,
   RefreshCw,
   RotateCw,
@@ -21,6 +23,22 @@ import {
   getStatusStyle,
   runDeploymentAction,
 } from '../api.js';
+
+function UsageBar({ label, valueLabel, pct }) {
+  const safe = Math.max(0, Math.min(100, Number(pct || 0)));
+  const color = safe >= 85 ? 'bg-rose-500' : safe >= 65 ? 'bg-amber-500' : 'bg-[#E040C0]';
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[12px]">
+        <span className="text-slate-500">{label}</span>
+        <span className="font-semibold text-slate-800 tabular-nums">{valueLabel}</span>
+      </div>
+      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${safe}%` }} />
+      </div>
+    </div>
+  );
+}
 
 export function DeploymentDrawer({
   deployment,
@@ -75,6 +93,9 @@ export function DeploymentDrawer({
   const isM2M = Boolean(deployment.isM2M || String(deployment.cli_namespace || '').startsWith('saas-'));
   const pods = detail?.pods || [];
   const auditEvents = detail?.auditEvents || [];
+  const k8sEvents = detail?.events || [];
+  const resources = detail?.resources;
+  const healthSummary = detail?.healthSummary;
   const logsText = detail?.logs || '';
 
   const triggerAction = async (action, replicasOverride = null) => {
@@ -111,17 +132,79 @@ export function DeploymentDrawer({
 
   const tabsList = isAdmin
     ? [
-        { id: 'pods', label: `Pods (${pods.length})`, icon: Cpu },
+        { id: 'pods', label: `Pods & Metrics (${pods.length})`, icon: Cpu },
         { id: 'logs', label: 'Container Logs', icon: Terminal },
         { id: 'controls', label: 'Lifecycle Controls', icon: RotateCw },
         { id: 'audit', label: `Audit (${auditEvents.length})`, icon: Activity },
       ]
     : [
-        { id: 'info', label: 'Overview', icon: Globe },
+        { id: 'info', label: 'Overview & Metrics', icon: Globe },
         { id: 'logs', label: 'App Logs', icon: Terminal },
         { id: 'controls', label: 'Manage App', icon: RotateCw },
         { id: 'audit', label: `Activity (${auditEvents.length})`, icon: Activity },
       ];
+
+  const renderHealthAndResources = () => (
+    <div className="space-y-4">
+      {healthSummary && (
+        <div
+          className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-[12.5px] ${
+            healthSummary.state === 'Healthy'
+              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
+              : healthSummary.state === 'Crashing'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          {healthSummary.state === 'Healthy' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          )}
+          <div>
+            <div className="font-semibold">{healthSummary.headline}</div>
+            {healthSummary.hint && <p className="mt-0.5 opacity-90">{healthSummary.hint}</p>}
+          </div>
+        </div>
+      )}
+
+      {resources && (
+        <div className="p-4 rounded-xl border border-[#EAECEF] bg-white space-y-3.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] font-semibold text-slate-800">
+              Live Compute &amp; Memory Usage
+            </span>
+            {resources.storageRequested && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                <HardDrive className="w-3 h-3" />
+                {resources.storageRequested} Storage
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <UsageBar
+              label="CPU Usage"
+              valueLabel={
+                resources.cpuLimitM > 0
+                  ? `${resources.cpuUsedM}m / ${resources.cpuLimitM}m (${resources.cpuPct}%)`
+                  : `${resources.cpuUsedM}m`
+              }
+              pct={resources.cpuPct}
+            />
+            <UsageBar
+              label="Memory Usage"
+              valueLabel={
+                resources.memLimitMi > 0
+                  ? `${resources.memUsedMi} MiB / ${resources.memLimitMi} MiB (${resources.memPct}%)`
+                  : `${resources.memUsedMi} MiB`
+              }
+              pct={resources.memPct}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 backdrop-blur-[1px]">
@@ -228,11 +311,7 @@ export function DeploymentDrawer({
 
           {tab === 'info' && !isAdmin && (
             <div className="space-y-4">
-              {!detail?.liveAvailable && !loading && detail?.reason && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12.5px]">
-                  {detail.reason}
-                </div>
-              )}
+              {renderHealthAndResources()}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
@@ -265,20 +344,37 @@ export function DeploymentDrawer({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Workspace Owner</span>
-                  <span className="text-slate-800">{deployment.ownerEmail || deployment.user}</span>
+                  <span className="text-slate-500">Total Deploys</span>
+                  <span className="font-medium text-slate-800">{deployment.deployCount || 1}</span>
                 </div>
               </div>
+
+              {k8sEvents.length > 0 && (
+                <div className="rounded-xl border border-[#EAECEF] bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
+                    Recent Runtime Diagnostics
+                  </div>
+                  <div className="divide-y divide-[#F1F3F5]">
+                    {k8sEvents.slice(0, 5).map((ev, i) => (
+                      <div key={i} className="px-4 py-2.5 text-[12px]">
+                        <div className="flex items-center justify-between">
+                          <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
+                            {ev.reason}
+                          </span>
+                          <span className="text-[11px] text-slate-400">x{ev.count}</span>
+                        </div>
+                        <p className="text-slate-500 mt-0.5">{ev.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {tab === 'pods' && isAdmin && (
             <div className="space-y-4">
-              {!detail?.liveAvailable && !loading && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12.5px]">
-                  {detail?.reason || 'Live Teleport pod inspection unavailable for this namespace.'}
-                </div>
-              )}
+              {renderHealthAndResources()}
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
@@ -344,6 +440,27 @@ export function DeploymentDrawer({
                   </table>
                 </div>
               )}
+
+              {k8sEvents.length > 0 && (
+                <div className="rounded-xl border border-[#EAECEF] bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
+                    Kubernetes Events
+                  </div>
+                  <div className="divide-y divide-[#F1F3F5]">
+                    {k8sEvents.slice(0, 6).map((ev, i) => (
+                      <div key={i} className="px-4 py-2.5 text-[12px]">
+                        <div className="flex items-center justify-between">
+                          <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
+                            {ev.reason}
+                          </span>
+                          <span className="text-[11px] text-slate-400">x{ev.count}</span>
+                        </div>
+                        <p className="text-slate-500 mt-0.5">{ev.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -379,7 +496,6 @@ export function DeploymentDrawer({
                 </div>
               ) : (
                 <>
-                  {/* Scale slider shown only to Cluster Admin */}
                   {isAdmin && (
                     <div className="p-4 rounded-xl border border-[#EAECEF] space-y-3">
                       <div className="flex items-center justify-between">
@@ -414,7 +530,6 @@ export function DeploymentDrawer({
                     </div>
                   )}
 
-                  {/* Power / Rollout Controls */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button
                       type="button"
@@ -447,7 +562,6 @@ export function DeploymentDrawer({
                     </button>
                   </div>
 
-                  {/* Danger Zone */}
                   <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/40 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
