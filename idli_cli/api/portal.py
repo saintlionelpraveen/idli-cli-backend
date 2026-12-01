@@ -3,9 +3,10 @@ import os
 import subprocess
 import tempfile
 import urllib.request
+from datetime import timedelta
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import get_datetime, now_datetime
 from idli_cli.api.auth import (
     _issue_session,
     _user_role,
@@ -82,6 +83,67 @@ def _compute_deploy_stats(deps: list[dict]) -> dict:
     }
 
 
+def _build_deploy_timeline(deps: list[dict], audit_logs: list[dict]) -> dict:
+    """Build real RBAC-scoped bucketed deployment and audit timelines for 24h, 7d, and 30d views."""
+    now = now_datetime()
+
+    def _bucket_series(hours_total: int, num_buckets: int, fmt: str):
+        step_sec = (hours_total * 3600) / num_buckets
+        start_dt = now - timedelta(hours=hours_total)
+        buckets = []
+        for idx in range(num_buckets):
+            b_dt = start_dt + timedelta(seconds=(idx + 1) * step_sec)
+            buckets.append({
+                "label": b_dt.strftime(fmt),
+                "deployed": 0,
+                "failed": 0,
+                "stopped": 0,
+                "actions": 0,
+                "total": 0,
+            })
+
+        def _slot_for(ts_val):
+            if not ts_val:
+                return None
+            try:
+                dt = get_datetime(ts_val)
+                delta = (dt - start_dt).total_seconds()
+                if delta < 0 or delta > hours_total * 3600:
+                    return None
+                return min(num_buckets - 1, max(0, int(delta / step_sec)))
+            except Exception:
+                return None
+
+        for d in deps:
+            idx = _slot_for(d.get("deployed_at") or d.get("last_action_time") or d.get("creation"))
+            if idx is None:
+                continue
+            st = str(d.get("status") or "").lower()
+            if st == "deployed":
+                buckets[idx]["deployed"] += 1
+            elif st == "failed":
+                buckets[idx]["failed"] += 1
+            elif st == "stopped":
+                buckets[idx]["stopped"] += 1
+            buckets[idx]["total"] += 1
+
+        for log in audit_logs:
+            act_name = str(log.get("action") or "").strip().lower()
+            if act_name in ("login", "logout"):
+                continue
+            idx = _slot_for(log.get("timestamp"))
+            if idx is None:
+                continue
+            buckets[idx]["actions"] += 1
+        return buckets
+
+    return {
+        "24h": _bucket_series(24, 12, "%H:%M"),
+        "7d": _bucket_series(24 * 7, 7, "%a"),
+        "30d": _bucket_series(24 * 30, 10, "%b %d"),
+    }
+
+
 def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[dict], workspaces: list[dict]):
     """Collect live K3s node metrics, tenant resource leaderboard, crash alerts, and control-plane health."""
     kubectl = svc._kubectl_bin()
@@ -91,6 +153,7 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
     alerts = []
     ns_metrics = {}
     cp_pods = []
+    node_pod_counts = {}
 
     try:
         rc_n, out_n, _ = _run_kubectl(kubectl, tbot_kc, ["get", "nodes", "-o", "json"], timeout=8)
@@ -188,6 +251,7 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
                 meta = p.get("metadata", {})
                 ns = meta.get("namespace", "")
                 pname = meta.get("name", "")
+                node_name = p.get("spec", {}).get("nodeName") or ""
                 status = p.get("status", {})
                 cs = status.get("containerStatuses") or []
                 ready_cnt = sum(1 for c in cs if c.get("ready"))
@@ -195,10 +259,18 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
                 restarts = sum(int(c.get("restartCount", 0)) for c in cs)
                 phase = status.get("phase") or "Unknown"
 
+                if node_name:
+                    npc = node_pod_counts.setdefault(node_name, {"total": 0, "running": 0})
+                    npc["total"] += 1
+                    if phase == "Running" and ready_cnt == total_cnt:
+                        npc["running"] += 1
+
                 if ns in ("idlistack-auth", "idlistack-saas"):
                     cp_pods.append({
                         "namespace": ns,
-                        "name": meta.get("labels", {}).get("app") or pname,
+                        "name": meta.get("labels", {}).get("app") or meta.get("labels", {}).get("app.kubernetes.io/name") or pname,
+                        "readyCnt": ready_cnt,
+                        "totalCnt": total_cnt,
                         "ready": f"{ready_cnt}/{total_cnt}",
                         "ok": total_cnt > 0 and ready_cnt == total_cnt and phase == "Running",
                         "restarts": restarts,
@@ -241,6 +313,12 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
                     })
     except Exception as exc:
         frappe.logger().warning(f"admin cluster pod metrics check failed: {exc}")
+
+    # Attach scheduled pod counts per worker/control-plane node
+    for nd in nodes:
+        npc = node_pod_counts.get(nd["name"], {"total": 0, "running": 0})
+        nd["podCount"] = npc["total"]
+        nd["runningPodCount"] = npc["running"]
 
     # Enrich workspaces with live CPU / Memory / Storage consumed across their namespaces
     for ws in workspaces:
@@ -294,6 +372,55 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
 
     tbot_ok = bool(tbot_kc and os.path.exists(tbot_kc) and os.path.getsize(tbot_kc) > 100)
 
+    cp_grouped = {}
+    for cp in cp_pods:
+        raw_n = str(cp["name"]).replace("idlistack-", "").strip().lower()
+        if raw_n.startswith("redis"):
+            cname = "redis"
+        elif "buildkit" in raw_n:
+            cname = "buildkit"
+        elif "saas" in raw_n:
+            cname = "saas-api"
+        elif "mariadb" in raw_n:
+            cname = "mariadb"
+        elif "frappe" in raw_n:
+            cname = "frappe"
+        elif "teleport" in raw_n:
+            cname = "teleport"
+        else:
+            cname = raw_n[:9]
+        grp = cp_grouped.setdefault(cname, {"name": cname, "namespace": cp["namespace"], "readyCnt": 0, "totalCnt": 0, "restarts": 0, "ok": True})
+        grp["readyCnt"] += int(cp.get("readyCnt") or 0)
+        grp["totalCnt"] += int(cp.get("totalCnt") or 0)
+        grp["restarts"] += int(cp.get("restarts") or 0)
+        grp["ok"] = grp["ok"] and bool(cp.get("ok"))
+
+    cp_components = []
+    for g in cp_grouped.values():
+        ratio = round((g["readyCnt"] / g["totalCnt"]) * 100) if g["totalCnt"] > 0 else 0
+        score = ratio if g["restarts"] == 0 else max(35, ratio - min(20, g["restarts"] * 5))
+        cp_components.append({
+            "name": g["name"],
+            "namespace": g["namespace"],
+            "ready": f"{g['readyCnt']}/{g['totalCnt']}",
+            "ok": g["ok"],
+            "restarts": g["restarts"],
+            "score": score,
+        })
+    if "mariadb" not in cp_grouped:
+        cp_components.append({"name": "mariadb", "namespace": "idlistack-auth", "ready": "1/1" if db_ok else "0/1", "ok": db_ok, "restarts": 0, "score": 100 if db_ok else 0})
+    if "saas-api" not in cp_grouped:
+        cp_components.append({"name": "saas-api", "namespace": "idlistack-saas", "ready": "1/1" if gateway_ok else "0/1", "ok": gateway_ok, "restarts": 0, "score": 100 if gateway_ok else 0})
+    m2m_ok = signer_ok and tbot_ok
+    cp_components.append({
+        "name": "m2m-auth",
+        "namespace": "idlistack-auth",
+        "ready": f"{int(signer_ok) + int(tbot_ok)}/2",
+        "ok": m2m_ok,
+        "restarts": 0,
+        "score": 100 if m2m_ok else (50 if (signer_ok or tbot_ok) else 0),
+    })
+
     control_plane = {
         "mariadb": db_ok,
         "teleportSigner": signer_ok,
@@ -301,6 +428,7 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
         "buildGateway": gateway_ok,
         "corePodsReady": sum(1 for c in cp_pods if c["ok"]),
         "corePodsTotal": len(cp_pods),
+        "components": cp_components,
     }
 
     return nodes, final_alerts, control_plane
@@ -860,6 +988,7 @@ def portal_bootstrap(workspace=None, include_history=0):
         order_by="timestamp desc",
         limit=60,
     )
+    deploy_timeline = _build_deploy_timeline(scoped_all_deps, audit_logs)
 
     # CLI Sessions (NEVER return raw session_token!)
     sess_filters = {}
@@ -919,6 +1048,7 @@ def portal_bootstrap(workspace=None, include_history=0):
         "alerts": alerts,
         "controlPlane": control_plane,
         "deployStats": deploy_stats,
+        "deployTimeline": deploy_timeline,
     }
 
 

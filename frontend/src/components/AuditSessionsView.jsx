@@ -41,7 +41,7 @@ export function AuditView({ viewer, auditLogs = [] }) {
         ))}
       </div>
 
-      <div className="rounded-2xl border border-[#EAECEF] bg-white overflow-hidden">
+      <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[12.5px]">
             <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">
@@ -137,7 +137,7 @@ export function SessionsView({ viewer, sessions = [], onRefresh }) {
         </div>
       )}
 
-      <div className="rounded-2xl border border-[#EAECEF] bg-white overflow-hidden">
+      <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[12.5px]">
             <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">

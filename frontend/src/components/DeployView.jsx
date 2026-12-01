@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cpu,
@@ -13,7 +12,6 @@ import {
   RotateCcw,
   Sparkles,
   UploadCloud,
-  XCircle,
 } from 'lucide-react';
 import { deployArchiveStream, packFilesToZip, sanitizeSlug } from '../api.js';
 
@@ -237,14 +235,11 @@ export function DeployView({ onBack, onDeployed }) {
 
   const isBusy = ['packing', 'uploading', 'detecting', 'building', 'deploying'].includes(stage);
   const currentStepIdx = STEP_INDEX[stage] ?? -1;
-
-  // Radial SVG ring geometry
-  const radius = 50;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - Math.max(0, Math.min(100, percent)) / 100);
+  const clampedPct = Math.max(4, Math.min(100, Number(percent || 0)));
+  const walkLeftPct = stage === 'done' ? 84 : Math.max(7, Math.min(82, Math.round(clampedPct * 0.78 + 6)));
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <div>
         <button
           type="button"
@@ -341,12 +336,25 @@ export function DeployView({ onBack, onDeployed }) {
               const entries = await collectDroppedFiles(e.dataTransfer);
               handleFolderEntries(entries);
             }}
-            className={`rounded-[12px] border-2 border-dashed p-9 text-center transition-colors ${
-              dragActive ? 'border-[#E040C0] bg-[#FDF4FB]' : 'border-[#E5E7EB] bg-slate-50/40'
+            className={`rounded-[14px] border-2 border-dashed p-9 text-center transition-colors ${
+              dragActive ? 'border-[#E040C0] bg-[#FDF4FB]' : 'border-[#E5E7EB] bg-[#FFFCFE]'
             }`}
           >
-            <div className="w-12 h-12 rounded-xl bg-[#FCE5F4] text-[#E040C0] mx-auto flex items-center justify-center mb-3">
-              <FolderUp className="w-6 h-6" />
+            {/* Friendly Idle Sketchbook Folder Mascot */}
+            <div className="w-20 h-16 mx-auto mb-3 select-none" aria-hidden="true">
+              <svg viewBox="0 0 96 72" className="w-full h-full">
+                <path
+                  d="M16 24 L16 58 Q16 62 20 62 L76 62 Q80 62 80 58 L80 28 Q80 24 76 24 L48 24 L42 16 L20 16 Q16 16 16 24 Z"
+                  fill="#FCE5F4"
+                  stroke="#1E293B"
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                <circle cx="40" cy="40" r="1.8" fill="#1E293B" />
+                <circle cx="56" cy="40" r="1.8" fill="#1E293B" />
+                <path d="M43 46 Q48 51 53 46" fill="none" stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+                <path d="M48 16 L48 6 M42 11 L48 5 L54 11" fill="none" stroke="#E040C0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </div>
 
             <div className="space-y-3">
@@ -385,70 +393,19 @@ export function DeployView({ onBack, onDeployed }) {
             </div>
           </div>
         ) : (
-          <div className="rounded-[14px] border border-[#F2E2EE] bg-gradient-to-b from-[#FDF4FB]/80 to-white p-7 space-y-7">
-            {/* Radial Progress Gauge + Percentage Readout */}
-            <div className="flex flex-col items-center text-center">
-              <div className="relative w-32 h-32 flex items-center justify-center">
-                {isBusy && (
-                  <div className="absolute inset-2 rounded-full bg-[#E040C0]/15 animate-ping" style={{ animationDuration: '2.2s' }} />
-                )}
-                <svg className="w-32 h-32 -rotate-90" viewBox="0 0 120 120">
-                  <defs>
-                    <linearGradient id="idliRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor={stage === 'done' ? '#10B981' : stage === 'error' ? '#EF4444' : '#E040C0'} />
-                      <stop offset="100%" stopColor={stage === 'done' ? '#059669' : stage === 'error' ? '#DC2626' : '#A855F7'} />
-                    </linearGradient>
-                  </defs>
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r={radius}
-                    fill="none"
-                    stroke="#F3E8F1"
-                    strokeWidth="9"
-                  />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r={radius}
-                    fill="none"
-                    stroke="url(#idliRingGrad)"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                    strokeDasharray={circumference}
-                    strokeDashoffset={dashOffset}
-                    style={{ transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }}
-                  />
-                </svg>
-
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  {stage === 'done' ? (
-                    <>
-                      <CheckCircle2 className="w-7 h-7 text-emerald-600 mb-0.5" />
-                      <span className="text-[18px] font-bold text-emerald-700 tabular-nums">100%</span>
-                    </>
-                  ) : stage === 'error' ? (
-                    <>
-                      <XCircle className="w-7 h-7 text-rose-500 mb-0.5" />
-                      <span className="text-[14px] font-semibold text-rose-600">{percent}%</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-[28px] font-bold tracking-tight text-slate-900 tabular-nums">
-                        {percent}%
-                      </span>
-                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#C0269B]">
-                        {stage}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Headline & Stack Chip */}
-              <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-center gap-2 flex-wrap">
-                  <h2 className="text-[16px] font-semibold text-slate-900">
+          <div
+            className="rounded-[14px] border border-[#E6DCE4] p-6 sm:p-7 space-y-6"
+            style={{
+              backgroundColor: '#FFFCFE',
+              backgroundImage: 'radial-gradient(#EAD8E6 1px, transparent 1px)',
+              backgroundSize: '18px 18px',
+            }}
+          >
+            {/* Top Status & Live Percentage Strip (Inline in Page) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-[17px] font-semibold text-slate-900">
                     {stage === 'done'
                       ? `${appName || 'Application'} is Live`
                       : stage === 'error'
@@ -456,30 +413,298 @@ export function DeployView({ onBack, onDeployed }) {
                       : `Deploying ${appName || 'application'}...`}
                   </h2>
                   {stackInfo && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] text-[11.5px] font-medium">
-                      <Sparkles className="w-3 h-3" />
-                      {stackInfo.stack.toUpperCase()}
-                      {stackInfo.runtime ? ` ${stackInfo.runtime}` : ''}
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] text-[11px] font-semibold uppercase tracking-wide">
+                      {stackInfo.stack}
+                      {stackInfo.runtime ? ` · ${stackInfo.runtime}` : ''}
                     </span>
                   )}
                 </div>
                 <p className="text-[13px] text-slate-600">
-                  {stage === 'error' ? error : stageDetail || 'Working on your deployment...'}
+                  {stage === 'error' ? error : stageDetail || 'Walking your code over to K3s...'}
                 </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0 px-3.5 py-1.5 rounded-xl bg-white border border-[#E6DCE4] shadow-xs">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    stage === 'done'
+                      ? 'bg-emerald-500'
+                      : stage === 'error'
+                      ? 'bg-rose-500'
+                      : 'bg-[#E040C0]'
+                  }`}
+                />
+                <span className="text-[22px] font-bold tracking-tight text-slate-900 tabular-nums">
+                  {percent}%
+                </span>
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                  {stage}
+                </span>
               </div>
             </div>
 
-            {/* Shimmer Horizontal Progress Bar */}
-            <div className="w-full h-2.5 rounded-full bg-[#F3E8F1] overflow-hidden relative">
+            {/* Hand-Drawn Sketchbook Walking Doodle Scene */}
+            <div className="relative h-44 w-full rounded-xl border border-[#EDE2EB] bg-white/90 overflow-hidden select-none">
+              {/* Gentle hand-drawn clouds & background accents */}
+              <svg
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                viewBox="0 0 800 176"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {/* Clouds */}
+                <g className="doodle-cloud" stroke="#CBD5E1" strokeWidth="1.8" fill="none" strokeLinecap="round">
+                  <path d="M90 38 c4-8 16-8 20-1 c6-3 14 2 13 9 H83 c-4 0-5-7 7-8 z" />
+                  <path d="M410 28 c5-9 19-9 24-1 c7-4 17 2 15 10 H402 c-5 0-6-8 8-9 z" />
+                  <path d="M640 42 c4-7 15-7 19-1 c5-3 12 2 11 8 H634 c-4 0-4-6 6-7 z" />
+                </g>
+
+                {/* Base ground line */}
+                <line x1="24" y1="142" x2="776" y2="142" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" opacity="0.22" />
+
+                {/* Dashed animated road path between source crate & live cloud server */}
+                <line
+                  x1="72"
+                  y1="142"
+                  x2="718"
+                  y2="142"
+                  stroke={stage === 'error' ? '#FDA4AF' : stage === 'done' ? '#34D399' : '#E040C0'}
+                  strokeWidth="2.5"
+                  strokeDasharray="8 6"
+                  strokeLinecap="round"
+                  className={isBusy ? 'doodle-road-moving' : ''}
+                />
+
+                {/* Milestone signpost ticks along the sketch road */}
+                {[
+                  { x: 110, pct: 10 },
+                  { x: 250, pct: 25 },
+                  { x: 400, pct: 45 },
+                  { x: 560, pct: 70 },
+                  { x: 700, pct: 98 },
+                ].map((m, idx) => {
+                  const passed = percent >= m.pct || stage === 'done';
+                  return (
+                    <g key={idx}>
+                      <line x1={m.x} y1="142" x2={m.x} y2="150" stroke="#94A3B8" strokeWidth="1.5" />
+                      <circle
+                        cx={m.x}
+                        cy="142"
+                        r="4"
+                        fill={passed ? (stage === 'error' ? '#E11D48' : '#E040C0') : '#FFFFFF'}
+                        stroke="#1E293B"
+                        strokeWidth="1.6"
+                      />
+                    </g>
+                  );
+                })}
+
+                {/* Left Landmark: Hand-Drawn Project Folder */}
+                <g transform="translate(24, 98)">
+                  <path
+                    d="M4 12 L4 38 Q4 42 8 42 L44 42 Q48 42 48 38 L48 16 Q48 12 44 12 L24 12 L20 7 L8 7 Q4 7 4 12 Z"
+                    fill="#FCE5F4"
+                    stroke="#1E293B"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                  <line x1="12" y1="24" x2="36" y2="24" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+                  <line x1="12" y1="31" x2="28" y2="31" stroke="#D93AB0" strokeWidth="1.6" strokeLinecap="round" />
+                </g>
+
+                {/* Right Landmark: Hand-Drawn Cloud Server House */}
+                <g transform="translate(722, 82)">
+                  {/* Flag */}
+                  <line x1="28" y1="14" x2="28" y2="2" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+                  <path
+                    d="M28 2 L42 6 L28 11 Z"
+                    fill={stage === 'done' ? '#10B981' : '#E2E8F0'}
+                    stroke="#1E293B"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  {/* Server cottage body */}
+                  <rect
+                    x="6"
+                    y="18"
+                    width="44"
+                    height="40"
+                    rx="6"
+                    fill={stage === 'done' ? '#ECFDF5' : '#F8FAFC'}
+                    stroke="#1E293B"
+                    strokeWidth="2"
+                  />
+                  <line x1="14" y1="30" x2="42" y2="30" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+                  <line x1="14" y1="40" x2="34" y2="40" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+                  <circle
+                    cx="40"
+                    cy="48"
+                    r="3.2"
+                    fill={stage === 'done' ? '#10B981' : isBusy ? '#E040C0' : '#CBD5E1'}
+                    stroke="#1E293B"
+                    strokeWidth="1.2"
+                  />
+                </g>
+
+                {/* Doodle Star Confetti at Destination when Live */}
+                {stage === 'done' && (
+                  <g stroke="#1E293B" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M685 45 L688 53 L696 55 L688 58 L685 66 L682 58 L674 55 L682 53 Z" fill="#FCE5F4" />
+                    <path d="M748 48 L750 54 L756 56 L750 58 L748 64 L746 58 L740 56 L746 54 Z" fill="#D1FAE5" />
+                    <circle cx="716" cy="40" r="3" fill="#E040C0" stroke="none" />
+                  </g>
+                )}
+              </svg>
+
+              {/* Animated Walking Doodle Character sliding smoothly from 0% -> 100% */}
+              <div
+                className="absolute bottom-[28px] w-20 h-20 pointer-events-none"
+                style={{
+                  left: `${walkLeftPct}%`,
+                  transform: 'translateX(-50%)',
+                  transition: 'left 0.5s cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <svg viewBox="0 0 92 84" className="w-full h-full overflow-visible">
+                  {/* Animated dust puffs behind sneakers while walking */}
+                  {isBusy && (
+                    <g fill="none" stroke="#CBD5E1" strokeWidth="1.8" strokeLinecap="round">
+                      <path className="doodle-dust-1" d="M18 68 Q12 64 14 59" />
+                      <path className="doodle-dust-2" d="M12 72 Q5 68 8 63" />
+                    </g>
+                  )}
+
+                  <g className={isBusy ? 'doodle-walking-body' : ''}>
+                    {/* Cozy Backpack */}
+                    <rect
+                      x="25"
+                      y="33"
+                      width="11"
+                      height="19"
+                      rx="4"
+                      fill="#FCE5F4"
+                      stroke="#1E293B"
+                      strokeWidth="2.1"
+                    />
+
+                    {/* Back Leg */}
+                    <g className={isBusy ? 'doodle-leg-back' : ''}>
+                      <path
+                        d="M42 54 L36 69 L30 70"
+                        fill="none"
+                        stroke="#1E293B"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <ellipse cx="32" cy="71" rx="4.5" ry="2.5" fill="#1E293B" />
+                    </g>
+
+                    {/* Torso (Doodle Hoodie) */}
+                    <path
+                      d="M35 33 Q35 28 44 28 Q53 28 53 33 L54 55 Q44 57 34 55 Z"
+                      fill="#FFFFFF"
+                      stroke="#1E293B"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                    />
+
+                    {/* Front Leg */}
+                    <g className={isBusy ? 'doodle-leg-front' : ''}>
+                      <path
+                        d="M46 54 L53 69 L60 70"
+                        fill="none"
+                        stroke="#1E293B"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <ellipse cx="58" cy="71" rx="4.8" ry="2.6" fill="#E040C0" stroke="#1E293B" strokeWidth="1.4" />
+                    </g>
+
+                    {/* Doodle Head */}
+                    <circle
+                      cx="45"
+                      cy="20"
+                      r="11.5"
+                      fill="#FFFDF9"
+                      stroke="#1E293B"
+                      strokeWidth="2.2"
+                    />
+                    {/* Knit Beanie Cap */}
+                    <path
+                      d="M33.5 17 C35 8, 55 8, 56.5 17 Z"
+                      fill="#E040C0"
+                      stroke="#1E293B"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="45" cy="7.5" r="3" fill="#FCE5F4" stroke="#1E293B" strokeWidth="1.8" />
+
+                    {/* Friendly Eyes & Smile */}
+                    <circle cx="43.5" cy="20" r="1.3" fill="#1E293B" />
+                    <circle cx="50.5" cy="20" r="1.3" fill="#1E293B" />
+                    {stage === 'error' ? (
+                      <path d="M43 26 Q47 23.5 50 26" fill="none" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+                    ) : (
+                      <path d="M43.5 24.5 Q47 27.5 51 24.5" fill="none" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+                    )}
+
+                    {/* Carrying Arm & App Parcel Box OR Celebration Wave */}
+                    {stage === 'done' ? (
+                      <path
+                        d="M52 36 L65 23"
+                        fill="none"
+                        stroke="#1E293B"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                    ) : stage === 'error' ? (
+                      <g>
+                        <path d="M51 39 L61 48" fill="none" stroke="#1E293B" strokeWidth="2.2" strokeLinecap="round" />
+                        <path d="M62 12 Q65 9 63 16 Q61 18 65 20" fill="none" stroke="#E11D48" strokeWidth="1.8" strokeLinecap="round" />
+                      </g>
+                    ) : (
+                      <g className="doodle-arm-carry">
+                        {/* Parcel Crate */}
+                        <rect
+                          x="58"
+                          y="31"
+                          width="18"
+                          height="16"
+                          rx="3"
+                          fill="#FEF3C7"
+                          stroke="#1E293B"
+                          strokeWidth="2"
+                        />
+                        <line x1="67" y1="31" x2="67" y2="47" stroke="#D97706" strokeWidth="1.5" />
+                        <line x1="58" y1="38" x2="76" y2="38" stroke="#D97706" strokeWidth="1.4" />
+                        {/* Front holding arm */}
+                        <path
+                          d="M48 39 L59 42"
+                          fill="none"
+                          stroke="#1E293B"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                    )}
+                  </g>
+                </svg>
+              </div>
+            </div>
+
+            {/* Clean Track Progress Line */}
+            <div className="w-full h-2 rounded-full bg-[#F2E6EF] overflow-hidden relative">
               <div
                 className={`h-full rounded-full transition-all duration-500 ease-out relative overflow-hidden ${
                   stage === 'done'
                     ? 'bg-emerald-500'
                     : stage === 'error'
                     ? 'bg-rose-500'
-                    : 'bg-gradient-to-r from-[#E040C0] via-[#EC4899] to-[#A855F7]'
+                    : 'bg-[#E040C0]'
                 }`}
-                style={{ width: `${Math.max(4, percent)}%` }}
+                style={{ width: `${clampedPct}%` }}
               >
                 {isBusy && (
                   <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent idli-shimmer" />

@@ -1,33 +1,14 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Boxes,
   CheckCircle2,
-  Cpu,
   HardDrive,
-  Layers,
-  Server,
-  ShieldCheck,
-  TrendingUp,
-  Users,
 } from 'lucide-react';
 import { formatRelativeTime, getStatusStyle } from '../api.js';
-
-function MeterBar({ pct = 0, colorClass = 'bg-[#E040C0]' }) {
-  const safePct = Math.max(0, Math.min(100, Number(pct || 0)));
-  const tone =
-    safePct >= 85 ? 'bg-rose-500' : safePct >= 65 ? 'bg-amber-500' : colorClass;
-  return (
-    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-      <div
-        className={`h-full rounded-full transition-all duration-500 ${tone}`}
-        style={{ width: `${safePct}%` }}
-      />
-    </div>
-  );
-}
+import { DotMatrixChart, MiniSparkBars } from './DotMatrixChart.jsx';
+import { DeployMatrixPanel } from './DeployMatrixPanel.jsx';
 
 function formatGiB(mi) {
   if (!mi) return '0 MiB';
@@ -43,11 +24,15 @@ export function OverviewView({
   alerts = [],
   controlPlane = null,
   deployStats = null,
+  deployTimeline = null,
   auditLogs = [],
   onOpenDeployments,
   onInspectDeployment,
 }) {
   const isAdmin = Boolean(viewer?.isAdmin);
+  const [nodeMetricFilter, setNodeMetricFilter] = useState('all'); // all | cpu | memory | pods
+  const [cpMetricFilter, setCpMetricFilter] = useState('health'); // health | restarts
+
   const activeApps = deployments.filter((d) => String(d.status).toLowerCase() !== 'stopped');
   const deployedCount = deployments.filter((d) => d.status === 'Deployed').length;
   const maxApps = Number(viewer?.maxApps || 5);
@@ -60,56 +45,225 @@ export function OverviewView({
     totalDeploys: deployments.length,
     deployedDeploys: deployedCount,
     failedDeploys: deployments.filter((d) => d.status === 'Failed').length,
-    successRatePct: deployments.length > 0 ? Math.round((deployedCount / deployments.length) * 100) : 100,
+    successRatePct:
+      deployments.length > 0 ? Math.round((deployedCount / deployments.length) * 100) : 100,
   };
 
   const metrics = isAdmin
     ? [
         {
-          label: 'Active Fleet Apps',
+          label: 'ACTIVE FLEET APPS',
           value: activeApps.length,
-          sub: `${deployedCount} Deployed · ${deployments.length} Total`,
-          icon: Boxes,
+          sub: `${deployedCount} live · ${deployments.length} total workloads`,
+          bars: [35, 58, 92, 66, 80],
+          accentIndex: 2,
+          tone: 'magenta',
         },
         {
-          label: 'Running Replicas',
+          label: 'RUNNING REPLICAS',
           value: totalRunningPods,
-          sub: 'Live HA pods scheduled across K3s',
-          icon: Server,
+          sub: `${nodes.filter((n) => n.ready).length}/${nodes.length || 0} worker nodes ready`,
+          bars: [45, 86, 62, 95, 70],
+          accentIndex: 3,
+          tone: 'slate',
         },
         {
-          label: 'Tenant Workspaces',
+          label: 'TENANT WORKSPACES',
           value: workspaces.length,
-          sub: 'Isolated developer sandboxes',
-          icon: Users,
+          sub: 'Isolated developer namespaces',
+          bars: [30, 52, 74, 88, 60],
+          accentIndex: 3,
+          tone: 'magenta',
         },
         {
-          label: 'Fleet Success Rate',
+          label: 'FLEET SUCCESS RATE',
           value: `${stats.successRatePct}%`,
           sub: `${stats.deployedDeploys} succeeded · ${stats.failedDeploys} failed`,
-          icon: TrendingUp,
+          bars: [50, 72, 85, 94, 100],
+          accentIndex: 4,
+          tone: stats.failedDeploys > 0 ? 'magenta' : 'emerald',
         },
       ]
     : [
         {
-          label: 'Active Apps',
+          label: 'ACTIVE APPS',
           value: activeApps.length,
-          sub: `${deployedCount} Live · ${deployments.length} Total`,
-          icon: Boxes,
+          sub: `${deployedCount} live · ${deployments.length} total apps`,
+          bars: [32, 60, 88, 52, 74],
+          accentIndex: 2,
+          tone: 'magenta',
         },
         {
-          label: 'Quota Left',
+          label: 'QUOTA LEFT',
           value: `${quotaLeft} / ${maxApps}`,
-          sub: `${usedApps} used of ${maxApps} workspace slots`,
-          icon: Layers,
+          sub: `${usedApps} active of ${maxApps} workspace slots`,
+          bars: [80, 64, 48, Math.max(20, Math.round((quotaLeft / maxApps) * 100)), 62],
+          accentIndex: 3,
+          tone: 'slate',
         },
         {
-          label: 'Deploy Success Rate',
+          label: 'DEPLOY SUCCESS RATE',
           value: stats.totalDeploys > 0 ? `${stats.successRatePct}%` : '—',
           sub: `${stats.totalDeploys} deploy${stats.totalDeploys === 1 ? '' : 's'} · ${stats.failedDeploys} failed`,
-          icon: TrendingUp,
+          bars: [54, 70, 82, 90, 96],
+          accentIndex: 4,
+          tone: 'emerald',
         },
       ];
+
+  // Build Worker Nodes Dot-Matrix groups (Admin)
+  const nodeMatrix = useMemo(() => {
+    const readyNodes = nodes.filter((n) => n.ready).length;
+    const avgCpu =
+      nodes.length > 0
+        ? (nodes.reduce((s, n) => s + Number(n.cpuPct || 0), 0) / nodes.length).toFixed(1)
+        : '0';
+    const avgMem =
+      nodes.length > 0
+        ? (nodes.reduce((s, n) => s + Number(n.memPct || 0), 0) / nodes.length).toFixed(1)
+        : '0';
+    const totalPods = nodes.reduce((s, n) => s + Number(n.podCount || 0), 0);
+
+    const maxPods = Math.max(12, ...nodes.map((n) => Number(n.podCount || 0)));
+
+    const groups = nodes.map((nd) => {
+      const cpuPct = Math.round(Number(nd.cpuPct || 0));
+      const memPct = Math.round(Number(nd.memPct || 0));
+      const podPct = Math.min(100, Math.round((Number(nd.podCount || 0) / maxPods) * 100));
+      const readyPct = nd.ready ? 100 : 15;
+
+      let columns = [];
+      if (nodeMetricFilter === 'cpu') {
+        columns = [
+          { key: 'cpu-a', value: cpuPct, color: '#D93AB0', ghostColor: '#F6ECF3' },
+          { key: 'cpu-b', value: cpuPct, color: '#E040C0', ghostColor: '#F6ECF3' },
+          { key: 'cpu-c', value: cpuPct, color: '#F0ABFC', ghostColor: '#F6ECF3' },
+          { key: 'headroom', value: Math.max(0, 100 - cpuPct), color: '#E2E8F0', ghostColor: '#F6ECF3' },
+        ];
+      } else if (nodeMetricFilter === 'memory') {
+        columns = [
+          { key: 'mem-a', value: memPct, color: '#0F172A', ghostColor: '#F6ECF3' },
+          { key: 'mem-b', value: memPct, color: '#1E293B', ghostColor: '#F6ECF3' },
+          { key: 'mem-c', value: memPct, color: '#475569', ghostColor: '#F6ECF3' },
+          { key: 'headroom', value: Math.max(0, 100 - memPct), color: '#E2E8F0', ghostColor: '#F6ECF3' },
+        ];
+      } else if (nodeMetricFilter === 'pods') {
+        columns = [
+          { key: 'pods-a', value: podPct, color: '#A855F7', ghostColor: '#F6ECF3' },
+          { key: 'pods-b', value: podPct, color: '#A855F7', ghostColor: '#F6ECF3' },
+          { key: 'ready-a', value: readyPct, color: nd.ready ? '#10B981' : '#E11D48', ghostColor: '#F6ECF3' },
+          { key: 'ready-b', value: readyPct, color: nd.ready ? '#34D399' : '#E11D48', ghostColor: '#F6ECF3' },
+        ];
+      } else {
+        columns = [
+          { key: 'cpu-1', value: cpuPct, color: '#D93AB0', ghostColor: '#F6ECF3' },
+          { key: 'cpu-2', value: cpuPct, color: '#E040C0', ghostColor: '#F6ECF3' },
+          { key: 'mem-1', value: memPct, color: '#0F172A', ghostColor: '#F6ECF3' },
+          { key: 'mem-2', value: memPct, color: '#334155', ghostColor: '#F6ECF3' },
+          { key: 'pods-1', value: podPct, color: '#A855F7', ghostColor: '#F6ECF3' },
+          { key: 'ready', value: readyPct, color: nd.ready ? '#10B981' : '#E11D48', ghostColor: '#F6ECF3' },
+        ];
+      }
+
+      return {
+        key: nd.name,
+        label: nd.name,
+        sublabel: nd.ip || '',
+        statusDot: nd.ready ? 'bg-emerald-500' : 'bg-rose-500',
+        columns,
+        tooltipTitle: `${nd.name} (${(nd.roles || ['worker']).join(',')})`,
+        tooltipItems: [
+          { label: 'CPU', value: `${nd.cpuUsedM || 0}m (${cpuPct}%)`, color: '#D93AB0' },
+          { label: 'Memory', value: `${formatGiB(nd.memUsedMi)} (${memPct}%)`, color: '#0F172A' },
+          { label: 'Pods', value: `${nd.runningPodCount ?? nd.podCount ?? 0} live`, color: '#A855F7' },
+          { label: 'State', value: nd.ready ? 'Ready' : 'NotReady', color: nd.ready ? '#10B981' : '#E11D48' },
+        ],
+      };
+    });
+
+    const headline =
+      nodeMetricFilter === 'cpu'
+        ? `${avgCpu}% Avg CPU (${readyNodes}/${nodes.length || 0} Ready)`
+        : nodeMetricFilter === 'memory'
+        ? `${avgMem}% Avg Memory`
+        : nodeMetricFilter === 'pods'
+        ? `${totalPods} Scheduled Pods`
+        : `${readyNodes}/${nodes.length || 0} Ready · ${avgCpu}% CPU · ${avgMem}% RAM`;
+
+    const legend =
+      nodeMetricFilter === 'cpu'
+        ? [
+            { label: 'CPU Used %', color: '#D93AB0' },
+            { label: 'Free Headroom %', color: '#E2E8F0' },
+          ]
+        : nodeMetricFilter === 'memory'
+        ? [
+            { label: 'Memory Used %', color: '#0F172A' },
+            { label: 'Free Headroom %', color: '#E2E8F0' },
+          ]
+        : nodeMetricFilter === 'pods'
+        ? [
+            { label: 'Pod Density', color: '#A855F7' },
+            { label: 'Node Ready', color: '#10B981' },
+          ]
+        : [
+            { label: 'CPU %', color: '#D93AB0' },
+            { label: 'Memory %', color: '#0F172A' },
+            { label: 'Pod Load', color: '#A855F7' },
+            { label: 'Node Ready', color: '#10B981' },
+          ];
+
+    return { groups, headline, legend };
+  }, [nodes, nodeMetricFilter]);
+
+  // Build Control Plane Dot-Matrix groups (Admin)
+  const cpMatrix = useMemo(() => {
+    const rawList = controlPlane?.components || [];
+    const fallbackList = [
+      { name: 'mariadb', namespace: 'idlistack-auth', ready: controlPlane?.mariadb ? '1/1' : '0/1', ok: Boolean(controlPlane?.mariadb), restarts: 0, score: controlPlane?.mariadb ? 100 : 0 },
+      { name: 'signer', namespace: 'idlistack-auth', ready: controlPlane?.teleportSigner ? '1/1' : '0/1', ok: Boolean(controlPlane?.teleportSigner), restarts: 0, score: controlPlane?.teleportSigner ? 100 : 0 },
+      { name: 'tbot', namespace: 'idlistack-auth', ready: controlPlane?.teleportBot ? '1/1' : '0/1', ok: Boolean(controlPlane?.teleportBot), restarts: 0, score: controlPlane?.teleportBot ? 100 : 0 },
+      { name: 'build-gw', namespace: 'idlistack-saas', ready: controlPlane?.buildGateway ? '1/1' : '0/1', ok: Boolean(controlPlane?.buildGateway), restarts: 0, score: controlPlane?.buildGateway ? 100 : 0 },
+    ];
+    const items = rawList.length > 0 ? rawList : controlPlane ? fallbackList : [];
+
+    const groups = items.slice(0, 8).map((cp) => {
+      const score = Number(cp.score ?? (cp.ok ? 100 : 0));
+      const restarts = Number(cp.restarts || 0);
+      const shortName = cp.name;
+      const columns =
+        cpMetricFilter === 'restarts'
+          ? [
+              { key: 'restarts', value: restarts, color: restarts > 0 ? '#E11D48' : '#10B981', ghostColor: '#F6ECF3' },
+              { key: 'ok', value: cp.ok ? 1 : 0, color: '#D93AB0', ghostColor: '#F6ECF3' },
+            ]
+          : [
+              { key: 'score-a', value: score, color: cp.ok ? '#D93AB0' : '#E11D48', ghostColor: '#F6ECF3' },
+              { key: 'score-b', value: cp.ok ? 100 : 0, color: '#0F172A', ghostColor: '#F6ECF3' },
+            ];
+
+      return {
+        key: `${cp.namespace}-${cp.name}`,
+        label: shortName,
+        statusDot: cp.ok ? 'bg-emerald-500' : 'bg-rose-500',
+        columns,
+        tooltipTitle: `${cp.name} (${cp.namespace})`,
+        tooltipItems: [
+          { label: 'Ready Pods', value: cp.ready || (cp.ok ? '1/1' : '0/1'), color: '#D93AB0' },
+          { label: 'Health Score', value: `${score}%`, color: '#0F172A' },
+          { label: 'Restarts', value: restarts, color: restarts > 0 ? '#E11D48' : '#10B981' },
+        ],
+      };
+    });
+
+    const healthyCount = items.filter((c) => c.ok).length;
+    const headline =
+      controlPlane != null
+        ? `${controlPlane.corePodsReady}/${controlPlane.corePodsTotal} Core Pods · ${healthyCount}/${items.length} OK`
+        : 'Waiting for telemetry';
+
+    return { groups, headline };
+  }, [controlPlane, cpMetricFilter]);
 
   return (
     <div className="space-y-6">
@@ -124,47 +278,46 @@ export function OverviewView({
           </h1>
           <p className="text-[13px] text-slate-700 mt-1">
             {isAdmin
-              ? 'Cluster-wide node utilization, deployment health alerts, control-plane status, and tenant resource usage.'
-              : `Deployment reliability and remaining workspace quota for ${viewer?.email}.`}
+              ? 'Live worker-node dot-matrix telemetry, control-plane health, fleet rollout analytics, and tenant usage.'
+              : `Live deployment analytics, success rate, and workspace quota for ${viewer?.email}.`}
           </p>
         </div>
         <button
           type="button"
           onClick={onOpenDeployments}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors shadow-xs"
         >
           <span>View All Deployments</span>
           <ArrowUpRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Summary KPI Cards */}
+      {/* Top KPI Cards with Reference-Style Mini Sparklines (zero card hover) */}
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 ${
           isAdmin ? 'xl:grid-cols-4' : 'md:grid-cols-3'
         } gap-5`}
       >
-        {metrics.map((m) => {
-          const Icon = m.icon;
-          return (
-            <div
-              key={m.label}
-              className="p-5 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex items-start justify-between"
-            >
-              <div>
-                <div className="text-[12px] font-medium text-slate-500">{m.label}</div>
-                <div className="text-[26px] font-semibold text-slate-900 mt-1 tabular-nums">{m.value}</div>
-                <div className="text-[12px] text-slate-400 mt-1">{m.sub}</div>
+        {metrics.map((m) => (
+          <div
+            key={m.label}
+            className="p-5 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+                {m.label}
               </div>
-              <div className="w-10 h-10 rounded-[10px] bg-[#FCE5F4] text-[#C0269B] flex items-center justify-center shrink-0">
-                <Icon className="w-5 h-5" strokeWidth={1.8} />
+              <div className="text-[26px] font-semibold text-slate-900 mt-1.5 tabular-nums leading-tight">
+                {m.value}
               </div>
+              <div className="text-[11.5px] text-slate-500 mt-1.5 truncate">{m.sub}</div>
             </div>
-          );
-        })}
+            <MiniSparkBars bars={m.bars} accentIndex={m.accentIndex} tone={m.tone} />
+          </div>
+        ))}
       </div>
 
-      {/* Admin Cluster Health & Incident Alerts */}
+      {/* Admin Live Dot-Matrix Cluster Charts + Alerts */}
       {isAdmin && (
         <div className="space-y-5">
           {/* Active Incidents / CrashLoop Alerts */}
@@ -173,17 +326,22 @@ export function OverviewView({
               <div className="px-5 py-3 border-b border-rose-200/70 flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-rose-900">
                   <AlertTriangle className="w-4 h-4 text-rose-600" />
-                  <span>Needs Attention ({alerts.length} Active Cluster Incident{alerts.length === 1 ? '' : 's'})</span>
+                  <span>
+                    Needs Attention ({alerts.length} Active Cluster Incident
+                    {alerts.length === 1 ? '' : 's'})
+                  </span>
                 </span>
                 <span className="text-[11px] font-medium text-rose-700">Live K3s Inspection</span>
               </div>
               <div className="divide-y divide-rose-200/50">
                 {alerts.map((al) => {
-                  const targetDep = deployments.find((d) => d.name === al.deploymentName || d.cli_namespace === al.namespace);
+                  const targetDep = deployments.find(
+                    (d) => d.name === al.deploymentName || d.cli_namespace === al.namespace
+                  );
                   return (
                     <div
                       key={`${al.namespace}-${al.reason}`}
-                      className="px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white/70"
+                      className="px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white/80"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -224,107 +382,99 @@ export function OverviewView({
             </div>
           )}
 
-          {/* Live Node Utilization (CPU & Memory Bars) + Control Plane Health */}
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-            <div className="xl:col-span-2 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
-                  <Cpu className="w-4 h-4 text-[#E040C0]" />
-                  K3s Node Capacity &amp; Live Load
-                </span>
-                <span className="text-[11.5px] text-slate-400">Live via metrics-server</span>
-              </div>
-              {nodes.length === 0 ? (
-                <div className="p-6 text-center text-[13px] text-slate-400">
-                  Node metrics unavailable.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#F1F3F5]">
-                  {nodes.map((node) => (
-                    <div key={node.name} className="p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              node.ready ? 'bg-emerald-500' : 'bg-rose-500'
-                            }`}
-                          />
-                          <span className="text-[13.5px] font-semibold text-slate-900">{node.name}</span>
-                        </div>
-                        <span className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                          {node.roles?.join(',')}
-                        </span>
-                      </div>
-
-                      <div className="text-[11px] font-mono text-slate-400">
-                        {node.ip} · {node.version || 'k3s'}
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11.5px]">
-                          <span className="text-slate-500">CPU</span>
-                          <span className="font-medium text-slate-800 tabular-nums">
-                            {node.cpuUsedM || 0}m ({node.cpuPct || 0}%)
-                          </span>
-                        </div>
-                        <MeterBar pct={node.cpuPct} colorClass="bg-[#E040C0]" />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11.5px]">
-                          <span className="text-slate-500">Memory</span>
-                          <span className="font-medium text-slate-800 tabular-nums">
-                            {formatGiB(node.memUsedMi)} ({node.memPct || 0}%)
-                          </span>
-                        </div>
-                        <MeterBar pct={node.memPct} colorClass="bg-indigo-500" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+          {/* Worker Nodes Matrix + Control Plane Matrix */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            <div className="xl:col-span-6">
+              <DotMatrixChart
+                title="WORKER NODES TELEMETRY MATRIX"
+                headlineLabel="Cluster Mesh"
+                headlineValue={nodeMatrix.headline}
+                legend={nodeMatrix.legend}
+                rows={10}
+                maxValue={100}
+                ySuffix="%"
+                groups={nodeMatrix.groups}
+                emptyMessage="Node metrics unavailable."
+                filters={
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-50 border border-[#EAECEF]">
+                    {[
+                      { value: 'all', label: 'All' },
+                      { value: 'cpu', label: 'CPU' },
+                      { value: 'memory', label: 'RAM' },
+                      { value: 'pods', label: 'Pods' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setNodeMetricFilter(opt.value)}
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors ${
+                          nodeMetricFilter === opt.value
+                            ? 'bg-white text-slate-900 font-semibold shadow-xs border border-[#EAECEF]/70'
+                            : 'text-slate-500 hover:text-slate-800 font-medium'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                }
+              />
             </div>
 
-            {/* Control Plane Health */}
-            <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
-                  <ShieldCheck className="w-4 h-4 text-[#E040C0]" />
-                  Control Plane
-                </span>
-                {controlPlane && (
-                  <span className="text-[11.5px] font-medium text-slate-500">
-                    {controlPlane.corePodsReady}/{controlPlane.corePodsTotal} core pods
-                  </span>
-                )}
-              </div>
-              <div className="p-4 space-y-2.5 text-[12.5px]">
-                {[
-                  { label: 'Frappe & MariaDB', ok: controlPlane?.mariadb },
-                  { label: 'Teleport M2M Signer', ok: controlPlane?.teleportSigner },
-                  { label: 'Teleport tbot Kubeconfig', ok: controlPlane?.teleportBot },
-                  { label: 'SaaS Build Gateway', ok: controlPlane?.buildGateway },
-                ].map((svc) => (
-                  <div
-                    key={svc.label}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50/70 border border-[#F1F3F5]"
-                  >
-                    <span className="text-slate-700 font-medium">{svc.label}</span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                        svc.ok
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-rose-50 text-rose-700'
-                      }`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${svc.ok ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                      {svc.ok ? 'Healthy' : 'Check'}
-                    </span>
+            <div className="xl:col-span-6">
+              <DotMatrixChart
+                title="CONTROL PLANE HEALTH MATRIX"
+                headlineLabel="Core Systems"
+                headlineValue={cpMatrix.headline}
+                legend={
+                  cpMetricFilter === 'restarts'
+                    ? [
+                        { label: 'Restarts', color: '#E11D48' },
+                        { label: 'Online', color: '#D93AB0' },
+                      ]
+                    : [
+                        { label: 'Service Health %', color: '#D93AB0' },
+                        { label: 'Ready State', color: '#0F172A' },
+                      ]
+                }
+                rows={10}
+                maxValue={cpMetricFilter === 'restarts' ? 4 : 100}
+                ySuffix={cpMetricFilter === 'restarts' ? '' : '%'}
+                groups={cpMatrix.groups}
+                emptyMessage="Control plane telemetry loading."
+                filters={
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-50 border border-[#EAECEF]">
+                    {[
+                      { value: 'health', label: 'Health' },
+                      { value: 'restarts', label: 'Restarts' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setCpMetricFilter(opt.value)}
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors ${
+                          cpMetricFilter === opt.value
+                            ? 'bg-white text-slate-900 font-semibold shadow-xs border border-[#EAECEF]/70'
+                            : 'text-slate-500 hover:text-slate-800 font-medium'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
+                }
+              />
             </div>
           </div>
+
+          {/* Cluster-wide Deployment Telemetry Dot Matrix */}
+          <DeployMatrixPanel
+            title="CLUSTER DEPLOYMENT TELEMETRY MATRIX"
+            deployTimeline={deployTimeline}
+            deployments={deployments}
+            auditLogs={auditLogs}
+            deployStats={stats}
+          />
 
           {/* Per-Tenant Resource Leaderboard */}
           {workspaces.length > 0 && (
@@ -358,7 +508,8 @@ export function OverviewView({
                         <td className="px-4 py-2.5 text-slate-700">
                           <span className="font-semibold">{ws.activeApps}</span> active ·{' '}
                           <span className="text-slate-500">
-                            {ws.quotaLeft ?? Math.max(0, (ws.maxApps || 5) - (ws.activeApps || 0))}/{ws.maxApps || 5} left
+                            {ws.quotaLeft ?? Math.max(0, (ws.maxApps || 5) - (ws.activeApps || 0))}/
+                            {ws.maxApps || 5} left
                           </span>
                         </td>
                         <td className="px-4 py-2.5 font-mono text-slate-700">{ws.cpuUsedM || 0}m</td>
@@ -384,6 +535,17 @@ export function OverviewView({
             </div>
           )}
         </div>
+      )}
+
+      {/* Standard User Hero Deployments Dot-Matrix Graph with Filters */}
+      {!isAdmin && (
+        <DeployMatrixPanel
+          title="MY DEPLOYMENTS METRICS"
+          deployTimeline={deployTimeline}
+          deployments={deployments}
+          auditLogs={auditLogs}
+          deployStats={stats}
+        />
       )}
 
       {/* Recent Rollouts & Audit */}
@@ -428,7 +590,9 @@ export function OverviewView({
                           {dep.running_replicas}/{dep.replicas}
                         </span>
                       )}
-                      <span className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}
+                      >
                         {st.label}
                       </span>
                     </div>

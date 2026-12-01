@@ -18,6 +18,9 @@ function buildSiteSummary(deployment, showOwner) {
   if (status === 'stopped') {
     return `${deployment.app_name} is currently stopped in ${wsPhrase}. Start or redeploy anytime from Manage.`;
   }
+  if (status === 'failed') {
+    return `${deployment.app_name} latest rollout encountered an error. Inspect logs or redeploy from Manage.`;
+  }
   if (status === 'deploying') {
     return `Building and publishing the latest version of ${deployment.app_name} into ${wsPhrase}.`;
   }

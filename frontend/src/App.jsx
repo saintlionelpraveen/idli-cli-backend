@@ -4,6 +4,7 @@ import { fetchBootstrap, getSession, logout } from './api.js';
 import { AuditView, SessionsView } from './components/AuditSessionsView.jsx';
 import { CliSetupView } from './components/CliSetupView.jsx';
 import { DeployView } from './components/DeployView.jsx';
+import { DeployMatrixPanel } from './components/DeployMatrixPanel.jsx';
 import { DeploymentCard } from './components/DeploymentCard.jsx';
 import { DeploymentDrawer } from './components/DeploymentDrawer.jsx';
 import { Header } from './components/Header.jsx';
@@ -141,6 +142,7 @@ export default function App() {
   const alerts = bootstrap?.alerts || [];
   const controlPlane = bootstrap?.controlPlane || null;
   const deployStats = bootstrap?.deployStats || null;
+  const deployTimeline = bootstrap?.deployTimeline || null;
 
   const defaultMaxApps = Number(viewer?.maxApps || 5);
   const quotaByOwner = useMemo(() => {
@@ -292,6 +294,7 @@ export default function App() {
               alerts={alerts}
               controlPlane={controlPlane}
               deployStats={deployStats}
+              deployTimeline={deployTimeline}
               auditLogs={auditLogs}
               onOpenDeployments={() => selectTab('deployments')}
               onInspectDeployment={(dep, tabName) => {
@@ -356,7 +359,7 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {['All', 'Deployed', 'Deploying', 'Stopped'].map((pill) => {
+                  {['All', 'Deployed', 'Deploying', 'Stopped', 'Failed'].map((pill) => {
                     const active = statusFilter === pill;
                     return (
                       <button
@@ -442,6 +445,15 @@ export default function App() {
                   })}
                 </div>
               )}
+
+              {/* Live Filtered Deployments Dot-Matrix Graph right inside Deployments View */}
+              <DeployMatrixPanel
+                title={isAdmin ? 'FLEET DEPLOYMENT TELEMETRY MATRIX' : 'MY DEPLOYMENTS METRICS'}
+                deployTimeline={deployTimeline}
+                deployments={deployments}
+                auditLogs={auditLogs}
+                deployStats={deployStats}
+              />
             </div>
           )}
 
