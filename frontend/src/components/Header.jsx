@@ -45,6 +45,9 @@ export function Header({
   const isAdmin = Boolean(viewer?.isAdmin);
   const readyNodes = nodes.filter((n) => n.ready).length;
   const totalNodes = nodes.length;
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'frappe.localhost' || window.location.hostname === 'localhost');
 
   const currentWsObj = workspaces.find((w) => w.email === activeWorkspace || w.user === activeWorkspace);
   const workspaceLabel = isAdmin
@@ -66,23 +69,33 @@ export function Header({
         <button
           type="button"
           onClick={onToggleMobileMenu}
-          className="md:hidden p-2 rounded-lg border border-[#E5E7EB] text-slate-600 hover:bg-slate-50"
+          className="md:hidden p-2 rounded-lg border border-[#E5E7EB] text-slate-600 hover:bg-slate-50 transition-colors"
           aria-label="Open menu"
         >
           <Menu className="w-4 h-4" />
         </button>
 
-        {/* Minimal cluster telemetry pill */}
+        {/* Status pill: Admin shows node telemetry, standard users see crisp workspace status */}
         <div className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-50 border border-[#EAECEF] text-[11.5px] text-slate-600">
           <span
             className={`w-2 h-2 rounded-full ${
-              readyNodes > 0 ? 'bg-emerald-500' : 'bg-slate-300'
+              isAdmin
+                ? readyNodes > 0
+                  ? 'bg-emerald-500'
+                  : 'bg-slate-300'
+                : 'bg-emerald-500'
             }`}
           />
-          <span className="font-medium text-slate-700">K3s Mesh</span>
+          <span className="font-medium text-slate-700">
+            {isAdmin ? 'K3s Mesh' : 'Cloud Workspace'}
+          </span>
           <span className="text-slate-400">·</span>
           <span>
-            {totalNodes > 0 ? `${readyNodes}/${totalNodes} Nodes Ready` : 'Frappe & Teleport M2M'}
+            {isAdmin
+              ? totalNodes > 0
+                ? `${readyNodes}/${totalNodes} Nodes Ready`
+                : 'Frappe & Teleport M2M'
+              : 'Ready'}
           </span>
         </div>
 
@@ -108,7 +121,7 @@ export function Header({
             {isAdmin ? (
               <Users className="w-4 h-4 text-[#5B7CFA]" strokeWidth={1.8} />
             ) : (
-              <User className="w-4 h-4 text-[#E040C0]" strokeWidth={1.8} />
+              <User className="w-4 h-4 text-[#5B7CFA]" strokeWidth={1.8} />
             )}
             <span className="max-w-[140px] truncate">{workspaceLabel}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -133,7 +146,7 @@ export function Header({
                       onChangeWorkspace('all');
                       setWsOpen(false);
                     }}
-                    className={`w-full px-3 py-2 flex items-center justify-between text-left hover:bg-[#FDF4FB] text-[13px] ${
+                    className={`w-full px-3 py-2 flex items-center justify-between text-left hover:bg-[#FDF4FB] text-[13px] transition-colors ${
                       activeWorkspace === 'all' ? 'bg-[#FDF4FB] font-medium text-[#C0269B]' : 'text-slate-700'
                     }`}
                   >
@@ -150,6 +163,8 @@ export function Header({
                     isAdmin
                       ? activeWorkspace === ws.email || activeWorkspace === ws.user
                       : true;
+                  const maxApps = Number(ws.maxApps || 5);
+                  const quotaLeft = Math.max(0, maxApps - Number(ws.activeApps || 0));
                   return (
                     <button
                       key={ws.email}
@@ -160,7 +175,7 @@ export function Header({
                         }
                         setWsOpen(false);
                       }}
-                      className={`w-full px-3 py-2 flex items-center justify-between text-left hover:bg-[#FDF4FB] text-[12.5px] ${
+                      className={`w-full px-3 py-2 flex items-center justify-between text-left hover:bg-[#FDF4FB] text-[12.5px] transition-colors ${
                         selected ? 'bg-[#FDF4FB]/80 text-[#C0269B]' : 'text-slate-700'
                       }`}
                     >
@@ -171,7 +186,7 @@ export function Header({
                         </div>
                       </div>
                       <span className="shrink-0 text-[11px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                        {ws.deployedApps}/{ws.activeApps} apps
+                        {isAdmin ? `${ws.deployedApps}/${ws.activeApps} apps` : `${quotaLeft}/${maxApps} left`}
                       </span>
                     </button>
                   );
@@ -204,7 +219,7 @@ export function Header({
               <div className="max-h-72 overflow-y-auto divide-y divide-[#F5F6F8]">
                 {auditLogs.length === 0 ? (
                   <div className="px-4 py-6 text-center text-[12.5px] text-slate-400">
-                    No recent CLI activity recorded.
+                    No recent activity recorded.
                   </div>
                 ) : (
                   auditLogs.slice(0, 6).map((log) => {
@@ -266,19 +281,21 @@ export function Header({
                 </div>
               </div>
               <div className="pt-2 space-y-1">
-                <a
-                  href="/app"
-                  className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                >
-                  Open Frappe Desk ↗
-                </a>
+                {isAdmin && isLocalHost && (
+                  <a
+                    href="/app"
+                    className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                  >
+                    Open Frappe Desk ↗
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setUserOpen(false);
                     onLogout();
                   }}
-                  className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-rose-600 hover:bg-rose-50 font-medium"
+                  className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-rose-600 hover:bg-rose-50 font-medium transition-colors"
                 >
                   Sign Out
                 </button>

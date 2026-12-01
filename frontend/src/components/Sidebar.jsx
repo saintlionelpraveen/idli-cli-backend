@@ -22,7 +22,13 @@ export function Sidebar({
 }) {
   const workspaceNav = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
-    { id: 'deployments', label: 'Deployments', icon: Boxes, count: counts.deployments },
+    {
+      id: 'deployments',
+      label: 'Deployments',
+      icon: Boxes,
+      count: counts.deployments,
+      matchAlso: 'deploy',
+    },
   ];
 
   const infraNav = [
@@ -38,7 +44,7 @@ export function Sidebar({
 
   const renderItem = (item) => {
     const Icon = item.icon;
-    const isActive = activeTab === item.id;
+    const isActive = activeTab === item.id || (item.matchAlso && activeTab === item.matchAlso);
     return (
       <button
         key={item.id}
@@ -83,7 +89,7 @@ export function Sidebar({
         collapsed ? 'w-[68px]' : 'w-[228px]'
       }`}
     >
-      {/* Floating border collapse toggle matching reference screenshot */}
+      {/* Floating border collapse toggle */}
       <button
         type="button"
         onClick={onToggleCollapse}
@@ -95,7 +101,6 @@ export function Sidebar({
       </button>
 
       <div>
-        {/* Brand Header */}
         <div
           className={`h-[60px] flex items-center ${
             collapsed ? 'justify-center px-2' : 'px-5'
@@ -104,7 +109,6 @@ export function Sidebar({
           <IdliLogo collapsed={collapsed} />
         </div>
 
-        {/* Navigation Groups */}
         <div className={`pt-2 ${collapsed ? 'px-2.5' : 'px-4'} space-y-6`}>
           <div>
             {!collapsed && (
@@ -126,7 +130,6 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Bottom Utility Section */}
       <div
         className={`border-t border-[#F2E2EE]/90 py-4 ${
           collapsed ? 'px-2.5' : 'px-4'

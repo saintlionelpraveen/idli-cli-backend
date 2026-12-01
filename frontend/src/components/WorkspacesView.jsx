@@ -22,7 +22,7 @@ export function WorkspacesView({
         <p className="text-[13px] text-slate-700 mt-1">
           {isAdmin
             ? 'Inspect isolated user workspaces, active quotas, and Teleport RBAC namespace mappings across the cluster.'
-            : 'Every application you deploy via IdliStack CLI is confined strictly inside your isolated K3s namespace.'}
+            : 'Every application you deploy stays isolated inside your private workspace with clear quota tracking.'}
         </p>
       </div>
 
@@ -30,18 +30,22 @@ export function WorkspacesView({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {workspaces.map((ws) => {
           const isSelected = activeWorkspace === ws.email || activeWorkspace === ws.user;
-          const pct = Math.min(100, Math.round(((ws.activeApps || 0) / (ws.maxApps || 5)) * 100));
+          const maxApps = Number(ws.maxApps || 5);
+          const activeApps = Number(ws.activeApps || 0);
+          const quotaLeft = Math.max(0, maxApps - activeApps);
+          const pct = Math.min(100, Math.round((activeApps / maxApps) * 100));
+
           return (
             <div
               key={ws.email}
-              className={`rounded-2xl border p-5 bg-white transition-all flex flex-col justify-between ${
+              className={`rounded-[14px] border p-5 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between ${
                 isSelected ? 'border-[#E040C0] ring-1 ring-[#E040C0]/20' : 'border-[#EAECEF]'
               }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#FCE5F4] text-[#C0269B] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-[10px] bg-[#FCE5F4] text-[#C0269B] flex items-center justify-center shrink-0">
                       {ws.role === 'admin' ? (
                         <Shield className="w-5 h-5" />
                       ) : (
@@ -63,9 +67,9 @@ export function WorkspacesView({
                 {/* Quota Meter */}
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-[12px] text-slate-600 mb-1.5">
-                    <span>App Quota</span>
+                    <span>Quota Left</span>
                     <span className="font-semibold text-slate-900">
-                      {ws.activeApps} / {ws.maxApps || 5} apps
+                      {quotaLeft} / {maxApps} slots
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
@@ -100,12 +104,14 @@ export function WorkspacesView({
 
               <div className="pt-4 mt-4 border-t border-[#F1F3F5] flex items-center justify-between">
                 <span className="text-[12px] text-slate-500">
-                  {ws.runningReplicas || 0} pods running
+                  {isAdmin
+                    ? `${ws.runningReplicas || 0} pods running`
+                    : `${activeApps} deployed app${activeApps === 1 ? '' : 's'}`}
                 </span>
                 <button
                   type="button"
                   onClick={() => onSelectWorkspace(isAdmin ? ws.email : 'self')}
-                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#E040C0] hover:text-[#C932AC]"
+                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#E040C0] hover:text-[#C932AC] transition-colors"
                 >
                   <span>Inspect Apps</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -117,11 +123,11 @@ export function WorkspacesView({
       </div>
 
       {/* Namespace Directory Table */}
-      <div className="rounded-2xl border border-[#EAECEF] bg-white overflow-hidden">
+      <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center gap-2">
           <Layers className="w-4 h-4 text-[#E040C0]" />
           <h2 className="text-[14px] font-semibold text-slate-900">
-            CLI-Namespace Bindings ({namespaces.length})
+            Workspace Namespaces ({namespaces.length})
           </h2>
         </div>
         <div className="overflow-x-auto">
@@ -131,7 +137,7 @@ export function WorkspacesView({
                 <th className="px-4 py-2.5 font-medium">Namespace</th>
                 <th className="px-4 py-2.5 font-medium">Owner</th>
                 <th className="px-4 py-2.5 font-medium">Cluster</th>
-                <th className="px-4 py-2.5 font-medium">Teleport Role</th>
+                <th className="px-4 py-2.5 font-medium">Role</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
               </tr>
             </thead>
@@ -144,7 +150,7 @@ export function WorkspacesView({
                 </tr>
               ) : (
                 namespaces.map((ns) => (
-                  <tr key={ns.name} className="hover:bg-slate-50/70">
+                  <tr key={ns.name}>
                     <td className="px-4 py-2.5 font-mono text-slate-800">{ns.namespace_name}</td>
                     <td className="px-4 py-2.5 text-slate-600">{ns.owner_user}</td>
                     <td className="px-4 py-2.5 text-slate-500">{ns.cluster || 'idlistack-k3s'}</td>

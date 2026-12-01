@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Search, Terminal, X } from 'lucide-react';
+import { ArrowUpRight, FolderUp, Search, X } from 'lucide-react';
 import { fetchBootstrap, getSession, logout } from './api.js';
 import { AuditView, SessionsView } from './components/AuditSessionsView.jsx';
-import { CliDeployModal, CliSetupView } from './components/CliSetupView.jsx';
+import { CliSetupView } from './components/CliSetupView.jsx';
+import { DeployView } from './components/DeployView.jsx';
 import { DeploymentCard } from './components/DeploymentCard.jsx';
 import { DeploymentDrawer } from './components/DeploymentDrawer.jsx';
 import { Header } from './components/Header.jsx';
@@ -11,7 +12,7 @@ import { OverviewView } from './components/OverviewView.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { WorkspacesView } from './components/WorkspacesView.jsx';
 
-const VALID_TABS = new Set(['overview', 'deployments', 'workspaces', 'audit', 'sessions', 'cli']);
+const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'audit', 'sessions', 'cli']);
 
 function readTabFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
@@ -36,7 +37,6 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
-  const [cliModalOpen, setCliModalOpen] = useState(false);
 
   const selectTab = (tabId) => {
     setActiveTab(tabId);
@@ -139,6 +139,32 @@ export default function App() {
   const sessions = bootstrap?.sessions || [];
   const nodes = bootstrap?.nodes || [];
 
+  const defaultMaxApps = Number(viewer?.maxApps || 5);
+  const quotaByOwner = useMemo(() => {
+    const map = {};
+    for (const ws of workspaces) {
+      const max = Number(ws.maxApps || defaultMaxApps);
+      const active = Number(ws.activeApps || 0);
+      const entry = { quotaLeft: Math.max(0, max - active), maxApps: max };
+      if (ws.email) map[ws.email.toLowerCase()] = entry;
+      if (ws.user) map[ws.user.toLowerCase()] = entry;
+    }
+    return map;
+  }, [workspaces, defaultMaxApps]);
+
+  const fallbackQuota = useMemo(() => {
+    const activeCnt = deployments.filter((d) => String(d.status).toLowerCase() !== 'stopped').length;
+    return {
+      quotaLeft: Math.max(0, defaultMaxApps - activeCnt),
+      maxApps: defaultMaxApps,
+    };
+  }, [deployments, defaultMaxApps]);
+
+  const getQuotaForDeployment = (dep) => {
+    const ownerKey = String(dep.ownerEmail || dep.user || '').toLowerCase();
+    return quotaByOwner[ownerKey] || fallbackQuota;
+  };
+
   const filteredDeployments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return deployments.filter((dep) => {
@@ -152,7 +178,7 @@ export default function App() {
         String(dep.app_name || '').toLowerCase().includes(q) ||
         String(dep.cli_namespace || '').toLowerCase().includes(q) ||
         String(dep.ownerEmail || dep.user || '').toLowerCase().includes(q) ||
-        String(dep.image_tag || '').toLowerCase().includes(q)
+        String(dep.access_url || '').toLowerCase().includes(q)
       );
     });
   }, [deployments, searchQuery, statusFilter]);
@@ -176,6 +202,8 @@ export default function App() {
     isAdmin && workspaceFilter !== 'all'
       ? workspaces.find((w) => w.email === workspaceFilter)?.fullName || workspaceFilter
       : '';
+
+  const selectedQuota = selectedDeployment ? getQuotaForDeployment(selectedDeployment) : fallbackQuota;
 
   return (
     <div className="min-h-screen bg-white flex text-slate-900">
@@ -262,14 +290,23 @@ export default function App() {
               onOpenDeployments={() => selectTab('deployments')}
               onInspectDeployment={(dep, tabName) => {
                 setSelectedDeployment(dep);
-                setDrawerTab(tabName || 'pods');
+                setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+              }}
+            />
+          )}
+
+          {activeTab === 'deploy' && (
+            <DeployView
+              onBack={() => selectTab('deployments')}
+              onDeployed={async () => {
+                await loadBootstrap();
               }}
             />
           )}
 
           {activeTab === 'deployments' && (
             <div className="space-y-6">
-              {/* Hero Header Row matching reference screenshot */}
+              {/* Hero Header Row with prominent magenta Deploy Here button */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                   <div className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
@@ -284,22 +321,22 @@ export default function App() {
                   </h1>
                   <p className="text-[13px] text-slate-700 mt-1">
                     {isAdmin && workspaceFilter === 'all'
-                      ? 'Full visibility into deployed CLI workloads across all developer workspaces.'
-                      : 'Inspect pods, live container logs, and scale workloads inside your isolated workspace.'}
+                      ? 'Full visibility into live deployed workloads across every developer workspace.'
+                      : 'Deploy project folders, inspect logs, and manage live applications inside your isolated workspace.'}
                   </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => setCliModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E4E7EC] bg-white hover:bg-slate-50 text-[13px] font-medium text-slate-800 self-start sm:self-auto transition-colors"
+                  onClick={() => selectTab('deploy')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors shadow-xs"
                 >
-                  <span>Deploy via CLI</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Deploy Here</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              {/* Search & Status Filter Pills Row matching reference UI */}
+              {/* Search & Status Filter Pills Row */}
               <div className="flex flex-wrap items-center gap-3">
                 <div className="relative w-full sm:w-64">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -307,7 +344,7 @@ export default function App() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search deployments..."
+                    placeholder="Search applications..."
                     className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0]"
                   />
                 </div>
@@ -349,47 +386,54 @@ export default function App() {
 
               {/* 3-Column Card Grid */}
               {filteredDeployments.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#E5E7EB] p-12 text-center bg-slate-50/30">
+                <div className="rounded-[14px] border border-dashed border-[#E5E7EB] p-12 text-center bg-slate-50/30">
                   <div className="w-11 h-11 rounded-xl bg-[#FCE5F4] text-[#E040C0] mx-auto flex items-center justify-center mb-3">
-                    <Terminal className="w-5 h-5" />
+                    <FolderUp className="w-5 h-5" />
                   </div>
                   <h3 className="text-[15px] font-semibold text-slate-900">
                     {deployments.length === 0
                       ? 'No deployments yet in this workspace'
-                      : 'No deployments match your filters'}
+                      : 'No applications match your filters'}
                   </h3>
                   <p className="text-[13px] text-slate-500 max-w-md mx-auto mt-1">
                     {deployments.length === 0
-                      ? 'Push your first application using `idli deploy` from any directory to automatically provision HA pods and HTTPS/Ingress routing.'
+                      ? 'Upload a project folder directly from your browser or run idli deploy from your terminal.'
                       : 'Clear your search or switch the workspace filter above to view workloads.'}
                   </p>
                   {deployments.length === 0 && (
                     <button
                       type="button"
-                      onClick={() => setCliModalOpen(true)}
-                      className="mt-4 px-4 py-2 rounded-xl bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium"
+                      onClick={() => selectTab('deploy')}
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium transition-colors"
                     >
-                      Show CLI Deploy Quickstart
+                      <FolderUp className="w-4 h-4" />
+                      <span>Upload Folder &amp; Deploy</span>
                     </button>
                   )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {filteredDeployments.map((dep) => (
-                    <DeploymentCard
-                      key={dep.name}
-                      deployment={dep}
-                      showOwner={isAdmin && workspaceFilter === 'all'}
-                      onInspect={(d, tabName) => {
-                        setSelectedDeployment(d);
-                        setDrawerTab(tabName || 'pods');
-                      }}
-                      onOpenLogs={(d) => {
-                        setSelectedDeployment(d);
-                        setDrawerTab('logs');
-                      }}
-                    />
-                  ))}
+                  {filteredDeployments.map((dep) => {
+                    const q = getQuotaForDeployment(dep);
+                    return (
+                      <DeploymentCard
+                        key={dep.name}
+                        deployment={dep}
+                        quotaLeft={q.quotaLeft}
+                        maxApps={q.maxApps}
+                        isAdmin={isAdmin}
+                        showOwner={isAdmin && workspaceFilter === 'all'}
+                        onInspect={(d, tabName) => {
+                          setSelectedDeployment(d);
+                          setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+                        }}
+                        onOpenLogs={(d) => {
+                          setSelectedDeployment(d);
+                          setDrawerTab('logs');
+                        }}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -428,15 +472,11 @@ export default function App() {
       <DeploymentDrawer
         deployment={selectedDeployment}
         initialTab={drawerTab}
+        isAdmin={isAdmin}
+        quotaLeft={selectedQuota.quotaLeft}
+        maxApps={selectedQuota.maxApps}
         onClose={() => setSelectedDeployment(null)}
         onMutated={() => loadBootstrap()}
-      />
-
-      {/* Quick Deploy Instructions Modal */}
-      <CliDeployModal
-        open={cliModalOpen}
-        onClose={() => setCliModalOpen(false)}
-        viewer={viewer}
       />
     </div>
   );

@@ -217,6 +217,30 @@ def _csrf_token() -> str:
         return ""
 
 
+def _ensure_portal_token(user: str) -> str:
+    """Return the active bearer token for this authenticated portal session, minting one if needed."""
+    tok = get_token_from_request()
+    if tok and frappe.db.exists("CLI-User Session", {"session_token": tok, "status": "Active"}):
+        return tok
+    existing = frappe.get_all(
+        "CLI-User Session",
+        filters={
+            "user": user,
+            "device_id": "IdliStack-ReactPortal",
+            "status": "Active",
+            "expires_at": (">", now_datetime()),
+        },
+        fields=["session_token"],
+        order_by="creation desc",
+        limit=1,
+    )
+    if existing and existing[0].get("session_token"):
+        return existing[0]["session_token"]
+    token, _ = _issue_session(user, "IdliStack-ReactPortal", "2.1.2")
+    frappe.db.commit()
+    return token
+
+
 @frappe.whitelist(allow_guest=True)
 def portal_session():
     """Return active portal session metadata without throwing on anonymous visitors."""
@@ -227,6 +251,7 @@ def portal_session():
     prof["authenticated"] = True
     prof["maxApps"] = _max_apps_limit()
     prof["csrfToken"] = _csrf_token()
+    prof["token"] = _ensure_portal_token(user)
     return prof
 
 

@@ -3,9 +3,10 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Copy,
   Check,
+  Copy,
   Cpu,
+  Globe,
   Play,
   RefreshCw,
   RotateCw,
@@ -24,10 +25,14 @@ import {
 export function DeploymentDrawer({
   deployment,
   initialTab = 'pods',
+  isAdmin = false,
+  quotaLeft = 5,
+  maxApps = 5,
   onClose,
   onMutated,
 }) {
-  const [tab, setTab] = useState(initialTab);
+  const defaultTab = !isAdmin && initialTab === 'pods' ? 'info' : initialTab;
+  const [tab, setTab] = useState(defaultTab);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -48,19 +53,20 @@ export function DeploymentDrawer({
         setTargetReplicas(Number(data.deployment.replicas));
       }
     } catch (err) {
-      setError(err.message || 'Unable to load live pod telemetry');
+      setError(err.message || 'Unable to load live telemetry');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    setTab(initialTab || 'pods');
+    const mapped = !isAdmin && initialTab === 'pods' ? 'info' : initialTab || (isAdmin ? 'pods' : 'info');
+    setTab(mapped);
     setConfirmDelete(false);
     setActionFeedback('');
     loadLive();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deployment?.name, initialTab]);
+  }, [deployment?.name, initialTab, isAdmin]);
 
   if (!deployment) return null;
 
@@ -99,9 +105,23 @@ export function DeploymentDrawer({
       setCopiedLogs(true);
       setTimeout(() => setCopiedLogs(false), 1800);
     } catch {
-      // ignore clipboard block
+      // ignore clipboard errors
     }
   };
+
+  const tabsList = isAdmin
+    ? [
+        { id: 'pods', label: `Pods (${pods.length})`, icon: Cpu },
+        { id: 'logs', label: 'Container Logs', icon: Terminal },
+        { id: 'controls', label: 'Lifecycle Controls', icon: RotateCw },
+        { id: 'audit', label: `Audit (${auditEvents.length})`, icon: Activity },
+      ]
+    : [
+        { id: 'info', label: 'Overview', icon: Globe },
+        { id: 'logs', label: 'App Logs', icon: Terminal },
+        { id: 'controls', label: 'Manage App', icon: RotateCw },
+        { id: 'audit', label: `Activity (${auditEvents.length})`, icon: Activity },
+      ];
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 backdrop-blur-[1px]">
@@ -127,12 +147,6 @@ export function DeploymentDrawer({
               <span className="font-mono text-slate-700">{deployment.cli_namespace}</span>
               <span>·</span>
               <span>Owner: {deployment.ownerEmail || deployment.user}</span>
-              {deployment.image_tag && (
-                <>
-                  <span>·</span>
-                  <span className="font-mono">:{deployment.image_tag}</span>
-                </>
-              )}
             </div>
           </div>
 
@@ -141,15 +155,15 @@ export function DeploymentDrawer({
               type="button"
               onClick={loadLive}
               disabled={loading}
-              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600"
-              title="Refresh live Kubernetes state"
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors"
+              title="Refresh live status"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#E040C0]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600"
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors"
               aria-label="Close inspector"
             >
               <X className="w-4 h-4" />
@@ -161,14 +175,14 @@ export function DeploymentDrawer({
         {deployment.access_url && (
           <div className="px-6 py-2.5 bg-slate-50 border-b border-[#F1F3F5] flex items-center justify-between gap-3 text-[12.5px]">
             <span className="text-slate-500 truncate">
-              Ingress URL:{' '}
+              App URL:{' '}
               <span className="font-mono text-slate-800">{deployment.access_url}</span>
             </span>
             <a
               href={deployment.access_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[#E040C0] hover:text-[#C932AC] shrink-0"
+              className="inline-flex items-center gap-1 font-medium text-[#E040C0] hover:text-[#C932AC] shrink-0 transition-colors"
             >
               <span>Open App</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -178,12 +192,7 @@ export function DeploymentDrawer({
 
         {/* Tabs */}
         <div className="px-6 pt-3 border-b border-[#F1F3F5] flex items-center gap-2 overflow-x-auto">
-          {[
-            { id: 'pods', label: `Pods (${pods.length})`, icon: Cpu },
-            { id: 'logs', label: 'Container Logs', icon: Terminal },
-            { id: 'controls', label: 'Lifecycle Controls', icon: RotateCw },
-            { id: 'audit', label: `Audit (${auditEvents.length})`, icon: Activity },
-          ].map((item) => {
+          {tabsList.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
@@ -204,7 +213,7 @@ export function DeploymentDrawer({
           })}
         </div>
 
-        {/* Feedback Banners */}
+        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12.5px]">
@@ -217,7 +226,53 @@ export function DeploymentDrawer({
             </div>
           )}
 
-          {tab === 'pods' && (
+          {tab === 'info' && !isAdmin && (
+            <div className="space-y-4">
+              {!detail?.liveAvailable && !loading && detail?.reason && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12.5px]">
+                  {detail.reason}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Status</div>
+                  <div className={`text-[17px] font-semibold mt-1 ${st.text}`}>{st.label}</div>
+                </div>
+                <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Quota Left</div>
+                  <div className="text-[17px] font-semibold text-slate-900 mt-1">
+                    {quotaLeft} / {maxApps}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Last Updated</div>
+                  <div className="text-[14px] font-medium text-slate-900 mt-2">
+                    {formatRelativeTime(liveDep.last_action_time || liveDep.deployed_at)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[#EAECEF] bg-white space-y-2.5 text-[12.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Workspace Namespace</span>
+                  <span className="font-mono text-slate-800">{deployment.cli_namespace}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Public Endpoint</span>
+                  <span className="font-mono text-slate-800 truncate max-w-[320px]">
+                    {deployment.access_url || 'Not assigned'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Workspace Owner</span>
+                  <span className="text-slate-800">{deployment.ownerEmail || deployment.user}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'pods' && isAdmin && (
             <div className="space-y-4">
               {!detail?.liveAvailable && !loading && (
                 <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12.5px]">
@@ -266,7 +321,7 @@ export function DeploymentDrawer({
                     </thead>
                     <tbody className="divide-y divide-[#F1F3F5]">
                       {pods.map((p) => (
-                        <tr key={p.name} className="hover:bg-slate-50/60">
+                        <tr key={p.name}>
                           <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-800">{p.name}</td>
                           <td className="px-3.5 py-2.5 text-slate-600">{p.node}</td>
                           <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-500">{p.ip}</td>
@@ -296,13 +351,13 @@ export function DeploymentDrawer({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[12.5px] text-slate-500">
-                  Tail of latest container output via Teleport M2M
+                  Latest application container output
                 </span>
                 <button
                   type="button"
                   onClick={copyLogs}
                   disabled={!logsText}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] text-[12px] text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[12px] text-slate-600 disabled:opacity-40 transition-colors"
                 >
                   {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedLogs ? 'Copied' : 'Copy Logs'}</span>
@@ -310,7 +365,7 @@ export function DeploymentDrawer({
               </div>
               <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11.5px] leading-relaxed overflow-x-auto max-h-[520px] whitespace-pre-wrap">
                 {loading && !logsText
-                  ? 'Streaming container logs via Teleport M2M...'
+                  ? 'Fetching application logs...'
                   : logsText || 'No container logs returned yet.'}
               </pre>
             </div>
@@ -320,42 +375,44 @@ export function DeploymentDrawer({
             <div className="space-y-5">
               {!isM2M ? (
                 <div className="p-4 rounded-xl bg-slate-50 border border-[#EAECEF] text-[13px] text-slate-600">
-                  Lifecycle scaling and remote restart are only available for Teleport M2M tenant namespaces (<span className="font-mono">saas-*</span>).
+                  Lifecycle controls are only available for Teleport M2M workspace apps (<span className="font-mono">saas-*</span>).
                 </div>
               ) : (
                 <>
-                  {/* Scale Section */}
-                  <div className="p-4 rounded-xl border border-[#EAECEF] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="text-[14px] font-semibold text-slate-900">Scale Replicas</h4>
-                        <p className="text-[12px] text-slate-500">
-                          Patch K3s deployment replica count inside <span className="font-mono">{deployment.cli_namespace}</span>
-                        </p>
+                  {/* Scale slider shown only to Cluster Admin */}
+                  {isAdmin && (
+                    <div className="p-4 rounded-xl border border-[#EAECEF] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="text-[14px] font-semibold text-slate-900">Scale Replicas</h4>
+                          <p className="text-[12px] text-slate-500">
+                            Patch K3s deployment replica count inside <span className="font-mono">{deployment.cli_namespace}</span>
+                          </p>
+                        </div>
+                        <span className="text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-[#FCE5F4] text-[#C0269B]">
+                          {targetReplicas} pods
+                        </span>
                       </div>
-                      <span className="text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-[#FCE5F4] text-[#C0269B]">
-                        {targetReplicas} pods
-                      </span>
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="range"
+                          min={0}
+                          max={6}
+                          value={targetReplicas}
+                          onChange={(e) => setTargetReplicas(Number(e.target.value))}
+                          className="flex-1 accent-[#E040C0]"
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(actionBusy)}
+                          onClick={() => triggerAction('scale', targetReplicas)}
+                          className="px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium disabled:opacity-50 transition-colors"
+                        >
+                          {actionBusy === 'scale' ? 'Applying...' : 'Apply Scale'}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="range"
-                        min={0}
-                        max={6}
-                        value={targetReplicas}
-                        onChange={(e) => setTargetReplicas(Number(e.target.value))}
-                        className="flex-1 accent-[#E040C0]"
-                      />
-                      <button
-                        type="button"
-                        disabled={Boolean(actionBusy)}
-                        onClick={() => triggerAction('scale', targetReplicas)}
-                        className="px-4 py-2 rounded-xl bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium disabled:opacity-50"
-                      >
-                        {actionBusy === 'scale' ? 'Applying...' : 'Apply Scale'}
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Power / Rollout Controls */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -363,17 +420,17 @@ export function DeploymentDrawer({
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => triggerAction('restart')}
-                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-[#E5E7EB] hover:bg-slate-50 text-[13px] font-medium text-slate-800 disabled:opacity-50"
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[13px] font-medium text-slate-800 disabled:opacity-50 transition-colors"
                     >
                       <RotateCw className={`w-4 h-4 ${actionBusy === 'restart' ? 'animate-spin' : ''}`} />
-                      <span>Rolling Restart</span>
+                      <span>Restart App</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => triggerAction('start', Math.max(1, Number(deployment.replicas || 2)))}
-                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-[13px] font-medium text-emerald-700 disabled:opacity-50"
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-[13px] font-medium text-emerald-700 disabled:opacity-50 transition-colors"
                     >
                       <Play className="w-4 h-4" />
                       <span>Start App</span>
@@ -383,10 +440,10 @@ export function DeploymentDrawer({
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => triggerAction('stop', 0)}
-                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-[13px] font-medium text-amber-700 disabled:opacity-50"
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-[13px] font-medium text-amber-700 disabled:opacity-50 transition-colors"
                     >
                       <Square className="w-4 h-4" />
-                      <span>Stop (0 Pods)</span>
+                      <span>Stop App</span>
                     </button>
                   </div>
 
@@ -395,9 +452,9 @@ export function DeploymentDrawer({
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
                       <div>
-                        <h4 className="text-[13.5px] font-semibold text-rose-900">Destroy Workspace Namespace</h4>
+                        <h4 className="text-[13.5px] font-semibold text-rose-900">Remove Application</h4>
                         <p className="text-[12px] text-rose-700 mt-0.5">
-                          Tears down namespace <span className="font-mono">{deployment.cli_namespace}</span> in K3s via Teleport M2M and marks workloads stopped.
+                          Tears down namespace <span className="font-mono">{deployment.cli_namespace}</span> and frees your workspace quota slot.
                         </p>
                       </div>
                     </div>
@@ -406,10 +463,10 @@ export function DeploymentDrawer({
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-[12.5px] font-medium"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-[12.5px] font-medium transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Namespace...</span>
+                        <span>Delete App...</span>
                       </button>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -417,14 +474,14 @@ export function DeploymentDrawer({
                           type="button"
                           disabled={Boolean(actionBusy)}
                           onClick={() => triggerAction('delete')}
-                          className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-medium disabled:opacity-50"
+                          className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-medium disabled:opacity-50 transition-colors"
                         >
-                          {actionBusy === 'delete' ? 'Destroying...' : 'Confirm Destroy'}
+                          {actionBusy === 'delete' ? 'Deleting...' : 'Confirm Delete'}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(false)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-[12.5px]"
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[12.5px] transition-colors"
                         >
                           Cancel
                         </button>
@@ -447,7 +504,7 @@ export function DeploymentDrawer({
                   {auditEvents.map((ev) => {
                     const stEv = getStatusStyle(ev.status);
                     return (
-                      <div key={ev.name} className="px-4 py-3 hover:bg-slate-50/70">
+                      <div key={ev.name} className="px-4 py-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[12px] font-semibold uppercase text-slate-800">
                             {ev.action}
