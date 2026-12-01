@@ -1,0 +1,477 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  Copy,
+  Check,
+  Cpu,
+  Play,
+  RefreshCw,
+  RotateCw,
+  Square,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  fetchDeploymentDetail,
+  formatRelativeTime,
+  getStatusStyle,
+  runDeploymentAction,
+} from '../api.js';
+
+export function DeploymentDrawer({
+  deployment,
+  initialTab = 'pods',
+  onClose,
+  onMutated,
+}) {
+  const [tab, setTab] = useState(initialTab);
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionBusy, setActionBusy] = useState('');
+  const [actionFeedback, setActionFeedback] = useState('');
+  const [targetReplicas, setTargetReplicas] = useState(Number(deployment?.replicas || 2));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+
+  const loadLive = async () => {
+    if (!deployment?.name) return;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await fetchDeploymentDetail(deployment.name, 120);
+      setDetail(data);
+      if (data?.deployment?.replicas !== undefined) {
+        setTargetReplicas(Number(data.deployment.replicas));
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to load live pod telemetry');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setTab(initialTab || 'pods');
+    setConfirmDelete(false);
+    setActionFeedback('');
+    loadLive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deployment?.name, initialTab]);
+
+  if (!deployment) return null;
+
+  const liveDep = detail?.deployment || deployment;
+  const st = getStatusStyle(liveDep.status);
+  const isM2M = Boolean(deployment.isM2M || String(deployment.cli_namespace || '').startsWith('saas-'));
+  const pods = detail?.pods || [];
+  const auditEvents = detail?.auditEvents || [];
+  const logsText = detail?.logs || '';
+
+  const triggerAction = async (action, replicasOverride = null) => {
+    setActionBusy(action);
+    setError('');
+    setActionFeedback('');
+    try {
+      await runDeploymentAction({
+        name: deployment.name,
+        action,
+        replicas: replicasOverride !== null ? replicasOverride : targetReplicas,
+      });
+      setActionFeedback(`Action "${action}" executed cleanly.`);
+      setConfirmDelete(false);
+      await loadLive();
+      if (onMutated) await onMutated();
+    } catch (err) {
+      setError(err.message || `Failed to run ${action}`);
+    } finally {
+      setActionBusy('');
+    }
+  };
+
+  const copyLogs = async () => {
+    if (!logsText) return;
+    try {
+      await navigator.clipboard.writeText(logsText);
+      setCopiedLogs(true);
+      setTimeout(() => setCopiedLogs(false), 1800);
+    } catch {
+      // ignore clipboard block
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 backdrop-blur-[1px]">
+      <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-[#EAECEF] flex flex-col">
+        {/* Drawer Header */}
+        <div className="px-6 py-4 border-b border-[#F1F3F5] flex items-start justify-between gap-4 bg-[#FDF4FB]/50">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="text-[18px] font-semibold text-slate-900 truncate">
+                {deployment.app_name}
+              </h2>
+              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                {st.label}
+              </span>
+              {!isM2M && (
+                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-500">
+                  Historical Record
+                </span>
+              )}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+              <span className="font-mono text-slate-700">{deployment.cli_namespace}</span>
+              <span>·</span>
+              <span>Owner: {deployment.ownerEmail || deployment.user}</span>
+              {deployment.image_tag && (
+                <>
+                  <span>·</span>
+                  <span className="font-mono">:{deployment.image_tag}</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={loadLive}
+              disabled={loading}
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600"
+              title="Refresh live Kubernetes state"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#E040C0]' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600"
+              aria-label="Close inspector"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Public Endpoint Strip */}
+        {deployment.access_url && (
+          <div className="px-6 py-2.5 bg-slate-50 border-b border-[#F1F3F5] flex items-center justify-between gap-3 text-[12.5px]">
+            <span className="text-slate-500 truncate">
+              Ingress URL:{' '}
+              <span className="font-mono text-slate-800">{deployment.access_url}</span>
+            </span>
+            <a
+              href={deployment.access_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-[#E040C0] hover:text-[#C932AC] shrink-0"
+            >
+              <span>Open App</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <div className="px-6 pt-3 border-b border-[#F1F3F5] flex items-center gap-2 overflow-x-auto">
+          {[
+            { id: 'pods', label: `Pods (${pods.length})`, icon: Cpu },
+            { id: 'logs', label: 'Container Logs', icon: Terminal },
+            { id: 'controls', label: 'Lifecycle Controls', icon: RotateCw },
+            { id: 'audit', label: `Audit (${auditEvents.length})`, icon: Activity },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-[13px] border-b-2 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#E040C0] text-[#C0269B] font-medium'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Feedback Banners */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12.5px]">
+              {error}
+            </div>
+          )}
+          {actionFeedback && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[12.5px]">
+              {actionFeedback}
+            </div>
+          )}
+
+          {tab === 'pods' && (
+            <div className="space-y-4">
+              {!detail?.liveAvailable && !loading && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12.5px]">
+                  {detail?.reason || 'Live Teleport pod inspection unavailable for this namespace.'}
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Ready Replicas</div>
+                  <div className="text-[18px] font-semibold text-slate-900 mt-1">
+                    {liveDep.running_replicas ?? 0} / {liveDep.replicas ?? 0}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Active Pods</div>
+                  <div className="text-[18px] font-semibold text-slate-900 mt-1">{pods.length}</div>
+                </div>
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                  <div className="text-[11px] text-slate-400 uppercase font-medium">Last Rollout</div>
+                  <div className="text-[14px] font-medium text-slate-900 mt-2">
+                    {formatRelativeTime(liveDep.last_action_time || liveDep.deployed_at)}
+                  </div>
+                </div>
+              </div>
+
+              {loading && pods.length === 0 ? (
+                <div className="py-10 text-center text-[13px] text-slate-400">
+                  Minting short-lived Teleport kubeconfig and querying pods...
+                </div>
+              ) : pods.length === 0 ? (
+                <div className="py-10 text-center rounded-xl border border-dashed border-[#E5E7EB] text-[13px] text-slate-400">
+                  No running pods found in {deployment.cli_namespace}.
+                </div>
+              ) : (
+                <div className="border border-[#EAECEF] rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-[12.5px]">
+                    <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">
+                      <tr>
+                        <th className="px-3.5 py-2.5 font-medium">Pod</th>
+                        <th className="px-3.5 py-2.5 font-medium">Node</th>
+                        <th className="px-3.5 py-2.5 font-medium">Pod IP</th>
+                        <th className="px-3.5 py-2.5 font-medium">Ready</th>
+                        <th className="px-3.5 py-2.5 font-medium">State</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1F3F5]">
+                      {pods.map((p) => (
+                        <tr key={p.name} className="hover:bg-slate-50/60">
+                          <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-800">{p.name}</td>
+                          <td className="px-3.5 py-2.5 text-slate-600">{p.node}</td>
+                          <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-500">{p.ip}</td>
+                          <td className="px-3.5 py-2.5 font-medium text-slate-800">{p.ready}</td>
+                          <td className="px-3.5 py-2.5">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                                p.isReady
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {p.state}
+                              {p.restarts > 0 ? ` (${p.restarts} restarts)` : ''}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'logs' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[12.5px] text-slate-500">
+                  Tail of latest container output via Teleport M2M
+                </span>
+                <button
+                  type="button"
+                  onClick={copyLogs}
+                  disabled={!logsText}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] text-[12px] text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLogs ? 'Copied' : 'Copy Logs'}</span>
+                </button>
+              </div>
+              <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11.5px] leading-relaxed overflow-x-auto max-h-[520px] whitespace-pre-wrap">
+                {loading && !logsText
+                  ? 'Streaming container logs via Teleport M2M...'
+                  : logsText || 'No container logs returned yet.'}
+              </pre>
+            </div>
+          )}
+
+          {tab === 'controls' && (
+            <div className="space-y-5">
+              {!isM2M ? (
+                <div className="p-4 rounded-xl bg-slate-50 border border-[#EAECEF] text-[13px] text-slate-600">
+                  Lifecycle scaling and remote restart are only available for Teleport M2M tenant namespaces (<span className="font-mono">saas-*</span>).
+                </div>
+              ) : (
+                <>
+                  {/* Scale Section */}
+                  <div className="p-4 rounded-xl border border-[#EAECEF] space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-[14px] font-semibold text-slate-900">Scale Replicas</h4>
+                        <p className="text-[12px] text-slate-500">
+                          Patch K3s deployment replica count inside <span className="font-mono">{deployment.cli_namespace}</span>
+                        </p>
+                      </div>
+                      <span className="text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-[#FCE5F4] text-[#C0269B]">
+                        {targetReplicas} pods
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={0}
+                        max={6}
+                        value={targetReplicas}
+                        onChange={(e) => setTargetReplicas(Number(e.target.value))}
+                        className="flex-1 accent-[#E040C0]"
+                      />
+                      <button
+                        type="button"
+                        disabled={Boolean(actionBusy)}
+                        onClick={() => triggerAction('scale', targetReplicas)}
+                        className="px-4 py-2 rounded-xl bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium disabled:opacity-50"
+                      >
+                        {actionBusy === 'scale' ? 'Applying...' : 'Apply Scale'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Power / Rollout Controls */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      disabled={Boolean(actionBusy)}
+                      onClick={() => triggerAction('restart')}
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-[#E5E7EB] hover:bg-slate-50 text-[13px] font-medium text-slate-800 disabled:opacity-50"
+                    >
+                      <RotateCw className={`w-4 h-4 ${actionBusy === 'restart' ? 'animate-spin' : ''}`} />
+                      <span>Rolling Restart</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(actionBusy)}
+                      onClick={() => triggerAction('start', Math.max(1, Number(deployment.replicas || 2)))}
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-[13px] font-medium text-emerald-700 disabled:opacity-50"
+                    >
+                      <Play className="w-4 h-4" />
+                      <span>Start App</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(actionBusy)}
+                      onClick={() => triggerAction('stop', 0)}
+                      className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-[13px] font-medium text-amber-700 disabled:opacity-50"
+                    >
+                      <Square className="w-4 h-4" />
+                      <span>Stop (0 Pods)</span>
+                    </button>
+                  </div>
+
+                  {/* Danger Zone */}
+                  <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/40 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+                      <div>
+                        <h4 className="text-[13.5px] font-semibold text-rose-900">Destroy Workspace Namespace</h4>
+                        <p className="text-[12px] text-rose-700 mt-0.5">
+                          Tears down namespace <span className="font-mono">{deployment.cli_namespace}</span> in K3s via Teleport M2M and marks workloads stopped.
+                        </p>
+                      </div>
+                    </div>
+
+                    {!confirmDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-[12.5px] font-medium"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Namespace...</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(actionBusy)}
+                          onClick={() => triggerAction('delete')}
+                          className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[12.5px] font-medium disabled:opacity-50"
+                        >
+                          {actionBusy === 'delete' ? 'Destroying...' : 'Confirm Destroy'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 text-[12.5px]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === 'audit' && (
+            <div className="border border-[#EAECEF] rounded-xl overflow-hidden">
+              {auditEvents.length === 0 ? (
+                <div className="py-10 text-center text-[13px] text-slate-400">
+                  No namespace audit events found.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#F1F3F5]">
+                  {auditEvents.map((ev) => {
+                    const stEv = getStatusStyle(ev.status);
+                    return (
+                      <div key={ev.name} className="px-4 py-3 hover:bg-slate-50/70">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-semibold uppercase text-slate-800">
+                            {ev.action}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className={`px-1.5 py-0.5 rounded text-[10.5px] border ${stEv.badge}`}>
+                              {ev.status}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              {formatRelativeTime(ev.timestamp)}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[12px] text-slate-600 mt-1">{ev.details}</p>
+                        <div className="text-[11px] text-slate-400 mt-1">Actor: {ev.user}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

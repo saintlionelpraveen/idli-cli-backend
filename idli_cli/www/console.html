@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IdliStack — Cloud Console &amp; Workspaces</title>
+    <link rel="stylesheet" href="/assets/idli_cli/console/console.css?v={{ asset_version }}" />
+  </head>
+  <body class="bg-white text-slate-900 antialiased selection:bg-fuchsia-100 selection:text-fuchsia-900">
+    <div id="root"></div>
+    <script>
+      window.__IDLI_BOOT__ = {{ boot_json }};
+    </script>
+    <script type="module" src="/assets/idli_cli/console/console.js?v={{ asset_version }}"></script>
+  </body>
+</html>
