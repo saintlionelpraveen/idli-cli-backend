@@ -481,6 +481,40 @@ def _resolve_portal_user(required=True):
     return None
 
 
+_AVATAR_MIME = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def _avatar_dir() -> str:
+    path = frappe.get_site_path("private", "files", "idli_avatars")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _safe_avatar_uid(uid: str) -> str:
+    return re.sub(r"[^a-z0-9_-]", "", str(uid or "").strip().lower())
+
+
+def _normalize_user_image(raw_url: str, uid: str) -> str:
+    val = (raw_url or "").strip()
+    if not val:
+        return ""
+    if (
+        val.startswith("/api/method/idli_cli.api.portal.user_avatar")
+        or val.startswith("http://")
+        or val.startswith("https://")
+    ):
+        return val
+    safe_uid = _safe_avatar_uid(uid)
+    if safe_uid and (val.startswith("/files/") or val.startswith("/private/files/")):
+        return f"/api/method/idli_cli.api.portal.user_avatar?uid={safe_uid}"
+    return ""
+
+
 def _user_profile(user: str) -> dict:
     doc = frappe.db.get_value(
         "User",
@@ -500,15 +534,16 @@ def _user_profile(user: str) -> dict:
         as_dict=True,
     ) or {"name": user, "email": user, "full_name": user}
     email = (doc.get("email") or user).strip().lower()
+    uid = tenant_user_id(email)
     role = _user_role(user)
     return {
         "user": user,
         "email": email,
         "fullName": (doc.get("full_name") or email.split("@")[0]).strip(),
-        "userId": tenant_user_id(email),
+        "userId": uid,
         "role": role,
         "isAdmin": role == "admin",
-        "userImage": (doc.get("user_image") or "").strip(),
+        "userImage": _normalize_user_image(doc.get("user_image"), uid),
         "phone": (doc.get("mobile_no") or doc.get("phone") or "").strip(),
         "location": (doc.get("location") or "").strip(),
         "bio": (doc.get("bio") or "").strip(),
@@ -846,16 +881,17 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
     for u in users:
         em = (u.get("email") or u["name"]).strip().lower()
         key = u["name"].lower()
+        uid = tenant_user_id(em)
         q = get_user_quota(u["name"], em, defaults=defaults, overrides=overrides)
         info = {
             "user": u["name"],
             "email": em,
             "fullName": (u.get("full_name") or em.split("@")[0]).strip(),
-            "userId": tenant_user_id(em),
+            "userId": uid,
             "role": _user_role(u["name"]),
             "enabled": bool(u.get("enabled")),
             "creation": str(u.get("creation") or ""),
-            "userImage": (u.get("user_image") or "").strip(),
+            "userImage": _normalize_user_image(u.get("user_image"), uid),
             "phone": (u.get("mobile_no") or u.get("phone") or "").strip(),
             "location": (u.get("location") or "").strip(),
             "bio": (u.get("bio") or "").strip(),
@@ -1710,24 +1746,6 @@ def admin_update_user(user_email=None, full_name=None, enabled=None, role=None, 
     }
 
 
-_AVATAR_MIME = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-}
-
-
-def _avatar_dir() -> str:
-    path = frappe.get_site_path("private", "files", "idli_avatars")
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-def _safe_avatar_uid(uid: str) -> str:
-    return re.sub(r"[^a-z0-9_-]", "", str(uid or "").strip().lower())
-
-
 def _delete_user_avatar_files(avatar_dir: str, uid: str) -> None:
     safe_uid = _safe_avatar_uid(uid)
     if not safe_uid:
@@ -1739,6 +1757,54 @@ def _delete_user_avatar_files(avatar_dir: str, uid: str) -> None:
                 os.remove(candidate)
             except OSError:
                 pass
+
+
+def _resolve_legacy_user_avatar(safe_uid: str):
+    """Serve existing Frappe Desk /files/ or /private/files/ user_image through portal route."""
+    users = frappe.get_all(
+        "User",
+        filters={"name": ["not in", ["Guest"]], "user_image": ["is", "set"]},
+        fields=["name", "email", "user_image"],
+    )
+    img_path = ""
+    for u in users:
+        em = (u.get("email") or u["name"]).strip().lower()
+        if _safe_avatar_uid(tenant_user_id(em)) == safe_uid:
+            img_path = (u.get("user_image") or "").strip()
+            break
+    if not img_path:
+        return None
+
+    if img_path.startswith("/private/files/"):
+        base_dir = frappe.get_site_path("private", "files")
+        rel = img_path[len("/private/files/"):].lstrip("/")
+    elif img_path.startswith("/files/"):
+        base_dir = frappe.get_site_path("public", "files")
+        rel = img_path[len("/files/"):].lstrip("/")
+    else:
+        return None
+
+    ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
+    legacy_mimes = {**_AVATAR_MIME, "gif": "image/gif"}
+    mime = legacy_mimes.get(ext)
+    if not mime:
+        return None
+
+    base_real = os.path.realpath(base_dir)
+    target_real = os.path.realpath(os.path.join(base_real, rel))
+    if not target_real.startswith(base_real + os.sep) or not os.path.isfile(target_real):
+        return None
+    return os.path.basename(target_real), mime, target_real
+
+
+def _send_avatar_file(filename: str, mime: str, fpath: str) -> None:
+    with open(fpath, "rb") as fh:
+        content = fh.read()
+    frappe.response["type"] = "download"
+    frappe.response.filename = filename
+    frappe.response.filecontent = content
+    frappe.response.content_type = mime
+    frappe.response.display_content_as = "inline"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1753,14 +1819,14 @@ def user_avatar(uid=None):
     for ext, mime in _AVATAR_MIME.items():
         fpath = os.path.join(avatar_dir, f"{safe_uid}.{ext}")
         if os.path.isfile(fpath):
-            with open(fpath, "rb") as fh:
-                content = fh.read()
-            frappe.response["type"] = "download"
-            frappe.response.filename = f"{safe_uid}.{ext}"
-            frappe.response.filecontent = content
-            frappe.response.content_type = mime
-            frappe.response.display_content_as = "inline"
+            _send_avatar_file(f"{safe_uid}.{ext}", mime, fpath)
             return
+
+    legacy = _resolve_legacy_user_avatar(safe_uid)
+    if legacy:
+        fname, mime, fpath = legacy
+        _send_avatar_file(fname, mime, fpath)
+        return
 
     frappe.throw(_("Avatar not found"), frappe.DoesNotExistError)
 

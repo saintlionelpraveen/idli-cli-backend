@@ -19,11 +19,18 @@ import { adminUpdateUserQuota, updateMyProfile } from '../api.js';
 import { Pagination, usePagination } from './Pagination.jsx';
 
 function AvatarBadge({ userImage, fullName, email, role, sizeClass = 'w-10 h-10', iconClass = 'w-5 h-5' }) {
-  if (userImage) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [userImage]);
+
+  if (userImage && !imgFailed) {
     return (
       <img
         src={userImage}
         alt={fullName || email || 'Avatar'}
+        onError={() => setImgFailed(true)}
         className={`${sizeClass} rounded-xl object-cover border border-[#EBC1E0] shadow-xs bg-white shrink-0`}
       />
     );

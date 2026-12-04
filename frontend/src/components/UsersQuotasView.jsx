@@ -688,23 +688,28 @@ export function UsersQuotasView({
                             <img
                               src={u.userImage}
                               alt={u.fullName || u.email}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                                const sib = e.currentTarget.nextElementSibling;
+                                if (sib) sib.style.display = 'flex';
+                              }}
                               className="w-9 h-9 rounded-xl object-cover border border-[#EBC1E0] shrink-0 bg-white shadow-2xs"
                             />
-                          ) : (
-                            <div
-                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                                u.role === 'admin'
-                                  ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
-                                  : 'bg-slate-100 border-slate-200/80 text-slate-600'
-                              }`}
-                            >
-                              {u.role === 'admin' ? (
-                                <Shield className="w-4 h-4" />
-                              ) : (
-                                <User className="w-4 h-4" />
-                              )}
-                            </div>
-                          )}
+                          ) : null}
+                          <div
+                            style={u.userImage ? { display: 'none' } : undefined}
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                              u.role === 'admin'
+                                ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
+                                : 'bg-slate-100 border-slate-200/80 text-slate-600'
+                            }`}
+                          >
+                            {u.role === 'admin' ? (
+                              <Shield className="w-4 h-4" />
+                            ) : (
+                              <User className="w-4 h-4" />
+                            )}
+                          </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-semibold text-slate-900 truncate max-w-[180px]">

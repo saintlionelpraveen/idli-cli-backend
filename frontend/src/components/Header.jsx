@@ -16,11 +16,18 @@ import {
 } from 'lucide-react';
 
 function UserAvatar({ userImage, initials, sizeClass = 'w-8 h-8', textClass = 'text-[11.5px]' }) {
-  if (userImage) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [userImage]);
+
+  if (userImage && !imgFailed) {
     return (
       <img
         src={userImage}
         alt="Profile"
+        onError={() => setImgFailed(true)}
         className={`${sizeClass} rounded-full object-cover border border-[#EBC1E0] shrink-0 bg-white`}
       />
     );
@@ -234,10 +241,11 @@ export function Header({
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150"
           >
             {displayImage ? (
-              <img
-                src={displayImage}
-                alt="Workspace avatar"
-                className="w-4 h-4 rounded-full object-cover"
+              <UserAvatar
+                userImage={displayImage}
+                initials={initials}
+                sizeClass="w-5 h-5"
+                textClass="text-[9px]"
               />
             ) : (
               <UserIcon className="w-3.5 h-3.5 text-slate-500" />
