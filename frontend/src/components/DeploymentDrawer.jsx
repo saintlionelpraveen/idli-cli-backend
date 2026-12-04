@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   AlertTriangle,
@@ -31,7 +32,7 @@ function UsageBar({ label, valueLabel, pct }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[12px]">
-        <span className="text-slate-500">{label}</span>
+        <span className="text-slate-600">{label}</span>
         <span className="font-semibold text-slate-800 tabular-nums">{valueLabel}</span>
       </div>
       <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -50,7 +51,10 @@ export function DeploymentDrawer({
   onClose,
   onMutated,
 }) {
+  const headingId = useId();
+  const drawerRef = useRef(null);
   const defaultTab = !isAdmin && initialTab === 'pods' ? 'info' : initialTab;
+
   const [tab, setTab] = useState(defaultTab);
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,29 +83,58 @@ export function DeploymentDrawer({
   };
 
   useEffect(() => {
+    if (!deployment?.name) {
+      setDetail(null);
+      setError('');
+      setActionFeedback('');
+      return;
+    }
     const mapped = !isAdmin && initialTab === 'pods' ? 'info' : initialTab || (isAdmin ? 'pods' : 'info');
     setTab(mapped);
+    setDetail(null);
     setConfirmDelete(false);
     setActionFeedback('');
+    setTargetReplicas(Number(deployment?.replicas || 2));
     loadLive();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deployment?.name, initialTab, isAdmin]);
+
+  useEffect(() => {
+    if (!deployment) return undefined;
+    const prevFocus = document.activeElement;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    drawerRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        prevFocus.focus();
+      }
+    };
+  }, [deployment, onClose]);
+
+  const pods = detail?.pods || [];
+  const auditEvents = detail?.auditEvents || [];
+  const k8sEvents = detail?.events || [];
+
+  // Call all pagination hooks unconditionally before early return to obey Rules of Hooks
+  const podsPagination = usePagination(pods, 5, [deployment?.name]);
+  const eventsPagination = usePagination(k8sEvents, 5, [deployment?.name]);
+  const auditPagination = usePagination(auditEvents, 6, [deployment?.name]);
 
   if (!deployment) return null;
 
   const liveDep = detail?.deployment || deployment;
   const st = getStatusStyle(liveDep.status);
   const isM2M = Boolean(deployment.isM2M || String(deployment.cli_namespace || '').startsWith('saas-'));
-  const pods = detail?.pods || [];
-  const auditEvents = detail?.auditEvents || [];
-  const k8sEvents = detail?.events || [];
   const resources = detail?.resources;
   const healthSummary = detail?.healthSummary;
   const logsText = detail?.logs || '';
-
-  const podsPagination = usePagination(pods, 5, [deployment?.name]);
-  const eventsPagination = usePagination(k8sEvents, 5, [deployment?.name]);
-  const auditPagination = usePagination(auditEvents, 6, [deployment?.name]);
 
   const triggerAction = async (action, replicasOverride = null) => {
     setActionBusy(action);
@@ -162,9 +195,9 @@ export function DeploymentDrawer({
           }`}
         >
           {healthSummary.state === 'Healthy' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+            <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <AlertTriangle aria-hidden="true" className="w-4 h-4 mt-0.5 shrink-0" />
           )}
           <div>
             <div className="font-semibold">{healthSummary.headline}</div>
@@ -181,7 +214,7 @@ export function DeploymentDrawer({
             </span>
             {resources.storageRequested && (
               <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                <HardDrive className="w-3 h-3" />
+                <HardDrive aria-hidden="true" className="w-3 h-3" />
                 {resources.storageRequested} Storage
               </span>
             )}
@@ -211,29 +244,41 @@ export function DeploymentDrawer({
     </div>
   );
 
-  return (
-    <div className="idli-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-[2px]">
-      <div className="idli-drawer-slide idli-popover w-full max-w-2xl bg-white h-full border-l border-[#E6E9F0] flex flex-col">
+  const drawerNode = (
+    <div
+      className="idli-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        className="idli-drawer-slide idli-popover w-full max-w-2xl bg-white h-full border-l border-[#E6E9F0] flex flex-col focus:outline-none"
+      >
         {/* Drawer Header */}
         <div className="px-6 py-4 border-b border-[#F1F3F5] flex items-start justify-between gap-4 bg-[#FDF4FB]/50">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-[18px] font-semibold text-slate-900 truncate">
+              <h2 id={headingId} className="text-[18px] font-semibold text-slate-900 truncate">
                 {deployment.app_name}
               </h2>
               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+                <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
                 {st.label}
               </span>
               {!isM2M && (
-                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-500">
+                <span className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">
                   Historical Record
                 </span>
               )}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-600">
               <span className="font-mono text-slate-700">{deployment.cli_namespace}</span>
-              <span>·</span>
+              <span>&middot;</span>
               <span>Owner: {deployment.ownerEmail || deployment.user}</span>
             </div>
           </div>
@@ -243,18 +288,19 @@ export function DeploymentDrawer({
               type="button"
               onClick={loadLive}
               disabled={loading}
-              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors"
+              aria-label="Refresh live status"
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
               title="Refresh live status"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#E040C0]' : ''}`} />
+              <RefreshCw aria-hidden="true" className={`w-4 h-4 ${loading ? 'animate-spin text-[#E040C0]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors"
+              className="p-2 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
               aria-label="Close inspector"
             >
-              <X className="w-4 h-4" />
+              <X aria-hidden="true" className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -262,7 +308,7 @@ export function DeploymentDrawer({
         {/* Public Endpoint Strip */}
         {deployment.access_url && (
           <div className="px-6 py-2.5 bg-slate-50 border-b border-[#F1F3F5] flex items-center justify-between gap-3 text-[12.5px]">
-            <span className="text-slate-500 truncate">
+            <span className="text-slate-600 truncate">
               App URL:{' '}
               <span className="font-mono text-slate-800">{deployment.access_url}</span>
             </span>
@@ -270,16 +316,16 @@ export function DeploymentDrawer({
               href={deployment.access_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-[#E040C0] hover:text-[#C932AC] shrink-0 transition-colors"
+              className="inline-flex items-center gap-1 font-medium text-[#C0269B] hover:text-[#9D1E7F] shrink-0 transition-colors"
             >
               <span>Open App</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight aria-hidden="true" className="w-3.5 h-3.5" />
             </a>
           </div>
         )}
 
         {/* Tabs */}
-        <div className="px-6 pt-3 border-b border-[#F1F3F5] flex items-center gap-2 overflow-x-auto">
+        <div role="tablist" aria-label="Deployment details sections" className="px-6 pt-3 border-b border-[#F1F3F5] flex items-center gap-2 overflow-x-auto">
           {tabsList.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -287,14 +333,16 @@ export function DeploymentDrawer({
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-[13px] border-b-2 transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-[13px] border-b-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45 rounded-t ${
                   active
                     ? 'border-[#E040C0] text-[#C0269B] font-medium'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
               </button>
             );
@@ -304,12 +352,12 @@ export function DeploymentDrawer({
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12.5px]">
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12.5px]">
               {error}
             </div>
           )}
           {actionFeedback && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[12.5px]">
+            <div role="status" aria-live="polite" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-[12.5px]">
               {actionFeedback}
             </div>
           )}
@@ -320,17 +368,17 @@ export function DeploymentDrawer({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Status</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Status</div>
                   <div className={`text-[17px] font-semibold mt-1 ${st.text}`}>{st.label}</div>
                 </div>
                 <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Quota Left</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Quota Left</div>
                   <div className="text-[17px] font-semibold text-slate-900 mt-1">
                     {quotaLeft} / {maxApps}
                   </div>
                 </div>
                 <div className="p-4 rounded-xl border border-[#EAECEF] bg-slate-50/50">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Last Updated</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Last Updated</div>
                   <div className="text-[14px] font-medium text-slate-900 mt-2">
                     {formatRelativeTime(liveDep.last_action_time || liveDep.deployed_at)}
                   </div>
@@ -339,17 +387,23 @@ export function DeploymentDrawer({
 
               <div className="p-4 rounded-xl border border-[#EAECEF] bg-white space-y-2.5 text-[12.5px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Workspace Namespace</span>
+                  <span className="text-slate-600">Workspace Namespace</span>
                   <span className="font-mono text-slate-800">{deployment.cli_namespace}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Public Endpoint</span>
+                  <span className="text-slate-600">Container Image Tag</span>
+                  <span className="font-mono text-slate-800 truncate max-w-[320px]">
+                    {liveDep.image_tag || 'latest'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Public Endpoint</span>
                   <span className="font-mono text-slate-800 truncate max-w-[320px]">
                     {deployment.access_url || 'Not assigned'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Total Deploys</span>
+                  <span className="text-slate-600">Total Deploys</span>
                   <span className="font-medium text-slate-800">{deployment.deployCount || 1}</span>
                 </div>
               </div>
@@ -366,9 +420,9 @@ export function DeploymentDrawer({
                           <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
                             {ev.reason}
                           </span>
-                          <span className="text-[11px] text-slate-400">x{ev.count}</span>
+                          <span className="text-[11px] text-slate-500">x{ev.count}</span>
                         </div>
-                        <p className="text-slate-500 mt-0.5">{ev.message}</p>
+                        <p className="text-slate-600 mt-0.5">{ev.message}</p>
                       </div>
                     ))}
                   </div>
@@ -391,17 +445,17 @@ export function DeploymentDrawer({
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Ready Replicas</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Ready Replicas</div>
                   <div className="text-[18px] font-semibold text-slate-900 mt-1">
                     {liveDep.running_replicas ?? 0} / {liveDep.replicas ?? 0}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Active Pods</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Active Pods</div>
                   <div className="text-[18px] font-semibold text-slate-900 mt-1">{pods.length}</div>
                 </div>
                 <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
-                  <div className="text-[11px] text-slate-400 uppercase font-medium">Last Rollout</div>
+                  <div className="text-[11px] text-slate-500 uppercase font-medium">Last Rollout</div>
                   <div className="text-[14px] font-medium text-slate-900 mt-2">
                     {formatRelativeTime(liveDep.last_action_time || liveDep.deployed_at)}
                   </div>
@@ -409,11 +463,11 @@ export function DeploymentDrawer({
               </div>
 
               {loading && pods.length === 0 ? (
-                <div className="py-10 text-center text-[13px] text-slate-400">
+                <div className="py-10 text-center text-[13px] text-slate-500">
                   Minting short-lived Teleport kubeconfig and querying pods...
                 </div>
               ) : pods.length === 0 ? (
-                <div className="py-10 text-center rounded-xl border border-dashed border-[#E5E7EB] text-[13px] text-slate-400">
+                <div className="py-10 text-center rounded-xl border border-dashed border-[#E5E7EB] text-[13px] text-slate-500">
                   No running pods found in {deployment.cli_namespace}.
                 </div>
               ) : (
@@ -433,7 +487,7 @@ export function DeploymentDrawer({
                         <tr key={p.name} className="hover:bg-[#FDF4FB]/35 transition-colors">
                           <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-800">{p.name}</td>
                           <td className="px-3.5 py-2.5 text-slate-600">{p.node}</td>
-                          <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-500">{p.ip}</td>
+                          <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-600">{p.ip}</td>
                           <td className="px-3.5 py-2.5 font-medium text-slate-800">{p.ready}</td>
                           <td className="px-3.5 py-2.5">
                             <span
@@ -474,9 +528,9 @@ export function DeploymentDrawer({
                           <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
                             {ev.reason}
                           </span>
-                          <span className="text-[11px] text-slate-400">x{ev.count}</span>
+                          <span className="text-[11px] text-slate-500">x{ev.count}</span>
                         </div>
-                        <p className="text-slate-500 mt-0.5">{ev.message}</p>
+                        <p className="text-slate-600 mt-0.5">{ev.message}</p>
                       </div>
                     ))}
                   </div>
@@ -494,24 +548,38 @@ export function DeploymentDrawer({
           )}
 
           {tab === 'logs' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[12.5px] text-slate-500">
-                  Latest application container output
+            <div className="space-y-4">
+              {renderHealthAndResources()}
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12.5px] font-medium text-slate-600">
+                  Latest container logs ({deployment.cli_namespace})
                 </span>
-                <button
-                  type="button"
-                  onClick={copyLogs}
-                  disabled={!logsText}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[12px] text-slate-600 disabled:opacity-40 transition-colors"
-                >
-                  {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedLogs ? 'Copied' : 'Copy Logs'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={loadLive}
+                    disabled={loading}
+                    aria-label="Reload container logs"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[12px] text-slate-700 disabled:opacity-40 transition-colors"
+                  >
+                    <RefreshCw aria-hidden="true" className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#E040C0]' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyLogs}
+                    disabled={!logsText}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[12px] text-slate-700 disabled:opacity-40 transition-colors"
+                  >
+                    {copiedLogs ? <Check aria-hidden="true" className="w-3.5 h-3.5 text-emerald-600" /> : <Copy aria-hidden="true" className="w-3.5 h-3.5" />}
+                    <span>{copiedLogs ? 'Copied' : 'Copy Logs'}</span>
+                  </button>
+                </div>
               </div>
               <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11.5px] leading-relaxed overflow-x-auto max-h-[520px] whitespace-pre-wrap">
                 {loading && !logsText
-                  ? 'Fetching application logs...'
+                  ? 'Fetching live container logs via Teleport M2M...'
                   : logsText || 'No container logs returned yet.'}
               </pre>
             </div>
@@ -530,7 +598,7 @@ export function DeploymentDrawer({
                       <div className="flex items-center justify-between">
                         <div>
                           <h4 className="text-[14px] font-semibold text-slate-900">Scale Replicas</h4>
-                          <p className="text-[12px] text-slate-500">
+                          <p className="text-[12px] text-slate-600">
                             Patch K3s deployment replica count inside <span className="font-mono">{deployment.cli_namespace}</span>
                           </p>
                         </div>
@@ -541,6 +609,7 @@ export function DeploymentDrawer({
                       <div className="flex items-center gap-3">
                         <input
                           type="range"
+                          aria-label="Desired pod replica count"
                           min={0}
                           max={6}
                           value={targetReplicas}
@@ -566,7 +635,7 @@ export function DeploymentDrawer({
                       onClick={() => triggerAction('restart')}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-[#E5E7EB] hover:bg-slate-50 text-[13px] font-medium text-slate-800 disabled:opacity-50 transition-colors"
                     >
-                      <RotateCw className={`w-4 h-4 ${actionBusy === 'restart' ? 'animate-spin' : ''}`} />
+                      <RotateCw aria-hidden="true" className={`w-4 h-4 ${actionBusy === 'restart' ? 'animate-spin' : ''}`} />
                       <span>Restart App</span>
                     </button>
 
@@ -576,7 +645,7 @@ export function DeploymentDrawer({
                       onClick={() => triggerAction('start', Math.max(1, Number(deployment.replicas || 2)))}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-[13px] font-medium text-emerald-700 disabled:opacity-50 transition-colors"
                     >
-                      <Play className="w-4 h-4" />
+                      <Play aria-hidden="true" className="w-4 h-4" />
                       <span>Start App</span>
                     </button>
 
@@ -586,14 +655,14 @@ export function DeploymentDrawer({
                       onClick={() => triggerAction('stop', 0)}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-[13px] font-medium text-amber-700 disabled:opacity-50 transition-colors"
                     >
-                      <Square className="w-4 h-4" />
+                      <Square aria-hidden="true" className="w-4 h-4" />
                       <span>Stop App</span>
                     </button>
                   </div>
 
                   <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/40 space-y-3">
                     <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
+                      <AlertTriangle aria-hidden="true" className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
                       <div>
                         <h4 className="text-[13.5px] font-semibold text-rose-900">Remove Application</h4>
                         <p className="text-[12px] text-rose-700 mt-0.5">
@@ -608,7 +677,7 @@ export function DeploymentDrawer({
                         onClick={() => setConfirmDelete(true)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-[12.5px] font-medium transition-colors"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                         <span>Delete App...</span>
                       </button>
                     ) : (
@@ -639,7 +708,7 @@ export function DeploymentDrawer({
           {tab === 'audit' && (
             <div className="idli-card overflow-hidden">
               {auditEvents.length === 0 ? (
-                <div className="py-10 text-center text-[13px] text-slate-400">
+                <div className="py-10 text-center text-[13px] text-slate-500">
                   No namespace audit events found.
                 </div>
               ) : (
@@ -657,13 +726,13 @@ export function DeploymentDrawer({
                               <span className={`px-1.5 py-0.5 rounded text-[10.5px] border ${stEv.badge}`}>
                                 {ev.status}
                               </span>
-                              <span className="text-[11px] text-slate-400">
+                              <span className="text-[11px] text-slate-500">
                                 {formatRelativeTime(ev.timestamp)}
                               </span>
                             </div>
                           </div>
                           <p className="text-[12px] text-slate-600 mt-1">{ev.details}</p>
-                          <div className="text-[11px] text-slate-400 mt-1">Actor: {ev.user}</div>
+                          <div className="text-[11px] text-slate-500 mt-1">Actor: {ev.user}</div>
                         </div>
                       );
                     })}
@@ -684,4 +753,6 @@ export function DeploymentDrawer({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(drawerNode, document.body) : drawerNode;
 }

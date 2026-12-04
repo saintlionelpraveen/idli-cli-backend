@@ -34,9 +34,14 @@ export function paginateItems(items, page, pageSize) {
   };
 }
 
-export function usePagination(items, initialPageSize = 6) {
+export function usePagination(items, initialPageSize = 6, resetDeps = []) {
   const pageSize = Math.max(1, Number(initialPageSize) || 6);
   const [page, setPage] = useState(1);
+
+  const resetKey = JSON.stringify(resetDeps);
+  useEffect(() => {
+    setPage(1);
+  }, [resetKey]);
 
   const slice = useMemo(
     () => paginateItems(items, page, pageSize),

@@ -1351,9 +1351,31 @@ def deployment_live_detail(name=None, log_lines=100):
             pass
 
         def _inspect(kubectl, kc):
-            rc_d, out_d, err_d = _run_kubectl(kubectl, kc, ["get", "deployment", app, "-n", ns, "-o", "json"])
-            if rc_d != 0 and dep.helm_release_name and dep.helm_release_name != app:
-                rc_d, out_d, err_d = _run_kubectl(kubectl, kc, ["get", "deployment", dep.helm_release_name, "-n", ns, "-o", "json"])
+            dep_name_alt = dep.helm_release_name if dep.helm_release_name and dep.helm_release_name != app else ""
+            inspect_specs = {
+                "dep": (["get", "deployment", app, "-n", ns, "-o", "json"], 8),
+                "pods": (["get", "pods", "-n", ns, "-o", "json"], 8),
+                "ing": (["get", "ingress", "-n", ns, "-o", "json"], 8),
+                "pod_metrics": (["get", "--raw", f"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods"], 8),
+                "rq": (["get", "resourcequotas", "-n", ns, "-o", "json"], 8),
+                "pvc": (["get", "pvc", "-n", ns, "-o", "json"], 8),
+                "events": (["get", "events", "-n", ns, "--sort-by=.lastTimestamp", "-o", "json"], 8),
+            }
+            if dep_name_alt:
+                inspect_specs["dep_alt"] = (["get", "deployment", dep_name_alt, "-n", ns, "-o", "json"], 8)
+
+            res_map = {k: (1, "", "") for k in inspect_specs}
+            with ThreadPoolExecutor(max_workers=len(inspect_specs)) as pool:
+                futs = {k: pool.submit(_run_kubectl, kubectl, kc, args, to) for k, (args, to) in inspect_specs.items()}
+                for k, fut in futs.items():
+                    try:
+                        res_map[k] = fut.result()
+                    except Exception:
+                        pass
+
+            rc_d, out_d, err_d = res_map["dep"]
+            if rc_d != 0 and "dep_alt" in res_map:
+                rc_d, out_d, err_d = res_map["dep_alt"]
 
             desired, ready = int(dep.replicas or 0), int(dep.running_replicas or 0)
             dep_exists = False
@@ -1363,10 +1385,10 @@ def deployment_live_detail(name=None, log_lines=100):
                 desired = int(dj.get("spec", {}).get("replicas", 0))
                 ready = int(dj.get("status", {}).get("readyReplicas", 0))
 
-            _, out_p, _ = _run_kubectl(kubectl, kc, ["get", "pods", "-n", ns, "-o", "json"])
+            _, out_p, _ = res_map["pods"]
             pods = _parse_pods_summary(out_p)
 
-            _, out_ing, _ = _run_kubectl(kubectl, kc, ["get", "ingress", "-n", ns, "-o", "json"])
+            _, out_ing, _ = res_map["ing"]
             hosts = []
             try:
                 for ing in json.loads(out_ing or "{}").get("items", []):
@@ -1379,7 +1401,7 @@ def deployment_live_detail(name=None, log_lines=100):
             # Resource usage & quotas inside isolated namespace
             cpu_used_m = 0
             mem_used_mi = 0
-            rc_pm, out_pm, _ = _run_kubectl(kubectl, kc, ["get", "--raw", f"/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods"], timeout=8)
+            rc_pm, out_pm, _ = res_map["pod_metrics"]
             if rc_pm == 0 and out_pm:
                 try:
                     for item in json.loads(out_pm).get("items", []):
@@ -1393,7 +1415,7 @@ def deployment_live_detail(name=None, log_lines=100):
             cpu_limit_m = 0
             mem_limit_mi = 0
             storage_req = ""
-            _, out_rq, _ = _run_kubectl(kubectl, kc, ["get", "resourcequotas", "-n", ns, "-o", "json"], timeout=8)
+            _, out_rq, _ = res_map["rq"]
             if out_rq:
                 try:
                     for rq in json.loads(out_rq).get("items", []):
@@ -1403,7 +1425,7 @@ def deployment_live_detail(name=None, log_lines=100):
                 except Exception:
                     pass
 
-            _, out_pvc, _ = _run_kubectl(kubectl, kc, ["get", "pvc", "-n", ns, "-o", "json"], timeout=8)
+            _, out_pvc, _ = res_map["pvc"]
             if out_pvc:
                 try:
                     pvcs = json.loads(out_pvc).get("items", [])
@@ -1420,7 +1442,7 @@ def deployment_live_detail(name=None, log_lines=100):
                     pass
 
             events = []
-            _, out_ev, _ = _run_kubectl(kubectl, kc, ["get", "events", "-n", ns, "--sort-by=.lastTimestamp", "-o", "json"], timeout=8)
+            _, out_ev, _ = res_map["events"]
             if out_ev:
                 try:
                     for ev in reversed(json.loads(out_ev).get("items", [])[-20:]):
@@ -1443,8 +1465,34 @@ def deployment_live_detail(name=None, log_lines=100):
                 except Exception:
                     pass
 
-            rc_l, out_l, err_l = _run_kubectl(kubectl, kc, ["logs", f"deployment/{app}", "-n", ns, f"--tail={tail}", "--all-containers=true"], timeout=15)
-            logs_txt = out_l if rc_l == 0 else (err_l or dep.rollout_log or "No pod logs available yet.")
+            # Only fetch pod logs when pods exist (avoids 15-20s kubectl watch hang on 0-replica apps)
+            logs_txt = ""
+            if pods:
+                target_pod = next((p["name"] for p in pods if p.get("isReady")), pods[0]["name"])
+                try:
+                    rc_l, out_l, err_l = _run_kubectl(
+                        kubectl,
+                        kc,
+                        ["logs", target_pod, "-n", ns, f"--tail={tail}", "--all-containers=true", "--pod-running-timeout=3s"],
+                        timeout=7,
+                    )
+                    if rc_l == 0 and out_l.strip():
+                        logs_txt = out_l
+                    else:
+                        rc_prev, out_prev, _ = _run_kubectl(
+                            kubectl,
+                            kc,
+                            ["logs", target_pod, "-n", ns, f"--tail={tail}", "--all-containers=true", "--previous"],
+                            timeout=5,
+                        )
+                        logs_txt = out_prev.strip() if rc_prev == 0 and out_prev.strip() else (out_l or err_l or "")
+                except Exception:
+                    logs_txt = ""
+            if not logs_txt:
+                if desired == 0:
+                    logs_txt = dep.rollout_log or "Application is currently scaled to 0 replicas (Stopped). Click Manage App -> Start App to resume traffic."
+                else:
+                    logs_txt = dep.rollout_log or "No container logs available yet."
 
             # Summarize friendly health diagnosis
             crashing_pod = next((p for p in pods if p.get("state") in ("CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "Error", "OOMKilled")), None)
