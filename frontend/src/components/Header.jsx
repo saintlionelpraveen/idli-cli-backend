@@ -163,7 +163,7 @@ export function Header({
                     isAdmin
                       ? activeWorkspace === ws.email || activeWorkspace === ws.user
                       : true;
-                  const maxApps = Number(ws.maxApps || 5);
+                  const maxApps = Number(ws.maxApps ?? 5);
                   const quotaLeft = Math.max(0, maxApps - Number(ws.activeApps || 0));
                   return (
                     <button

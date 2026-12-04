@@ -4,6 +4,7 @@ import urllib.parse
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, now_datetime
+from idli_cli.services.quotas import count_user_active_apps, get_user_quota
 from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
 
@@ -107,7 +108,7 @@ def login_portal(callback=None, device_id=None, client_version=None):
     frappe.local.response["location"] = f"/cli_login?{redirect_query}" if redirect_query else "/cli_login"
 
 
-def _create_frappe_user(email: str, password: str, full_name: str = "") -> str:
+def _create_frappe_user(email: str, password: str, full_name: str = "", role: str = "user") -> str:
     if not email or not password:
         frappe.throw(_("Email and password are required"), frappe.ValidationError)
 
@@ -122,6 +123,10 @@ def _create_frappe_user(email: str, password: str, full_name: str = "") -> str:
     first_name = names[0] if names and names[0] else email.split("@")[0]
     last_name = names[1] if len(names) > 1 else ""
 
+    roles = [{"role": "Desk User"}]
+    if str(role or "").strip().lower() == "admin":
+        roles.append({"role": "System Manager"})
+
     user_doc = frappe.get_doc({
         "doctype": "User",
         "email": email,
@@ -130,7 +135,7 @@ def _create_frappe_user(email: str, password: str, full_name: str = "") -> str:
         "enabled": 1,
         "send_welcome_email": 0,
         "user_type": "System User",
-        "roles": [{"role": "Desk User"}],
+        "roles": roles,
     })
     user_doc.insert(ignore_permissions=True)
 
@@ -160,6 +165,7 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
+    quota = get_user_quota(email, email)
     return {
         "status": "success",
         "token": token,
@@ -168,6 +174,8 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
         "email": email,
         "role": _user_role(email),
         "expires_at": expires_at,
+        "maxApps": quota["maxApps"],
+        "activeApps": 0,
     }
 
 
@@ -210,16 +218,21 @@ def cli_login_api(username=None, password=None, device_id=None, client_version=N
     is_sys_admin = _user_role(user) == "admin"
     filters = {"status": "Active"} if is_sys_admin else {"owner_user": user, "status": "Active"}
     namespaces = frappe.get_all("CLI-Namespace", filters=filters, pluck="namespace_name")
+    user_email = (frappe.db.get_value("User", user, "email") or user).strip().lower()
+    quota = get_user_quota(user, user_email)
+    active_apps = count_user_active_apps(user, user_email, uid)
 
     return {
         "status": "success",
         "token": token,
         "user": user,
         "userId": uid,
-        "email": user,
+        "email": user_email,
         "role": "admin" if is_sys_admin else "user",
         "expires_at": expires_at,
         "allowed_namespaces": namespaces,
+        "maxApps": quota["maxApps"],
+        "activeApps": active_apps,
     }
 
 
@@ -274,17 +287,28 @@ def verify_session(token=None):
 
     uid = tenant_user_id(session.user)
     role = _user_role(session.user)
+    user_email = (frappe.db.get_value("User", session.user, "email") or session.user).strip().lower()
+    quota = get_user_quota(session.user, user_email)
+    active_apps = count_user_active_apps(session.user, user_email, uid)
     filters = {"status": "Active"} if role == "admin" else {"owner_user": session.user, "status": "Active"}
     namespaces = frappe.get_all("CLI-Namespace", filters=filters, pluck="namespace_name")
 
     return {
         "valid": True,
         "user": session.user,
-        "email": session.user,
+        "email": user_email,
         "userId": uid,
         "role": role,
         "allowed_namespaces": namespaces,
         "expires_at": str(session.expires_at),
+        "maxApps": quota["maxApps"],
+        "activeApps": active_apps,
+        "quotaLeft": max(0, quota["maxApps"] - active_apps),
+        "isCustomQuota": quota["isCustomQuota"],
+        "maxCpuM": quota["maxCpuM"],
+        "maxMemMi": quota["maxMemMi"],
+        "maxStorageGi": quota["maxStorageGi"],
+        "maxReplicas": quota["maxReplicas"],
     }
 
 

@@ -80,7 +80,7 @@ async function callPortal(method, { httpMethod = 'GET', params = null, body = nu
   };
   const tok = getStoredToken();
   if (tok) {
-    headers.Authorization = `Bearer ${tok}`;
+    headers['X-CLI-Token'] = tok;
   }
   if (httpMethod !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -185,6 +185,41 @@ export async function revokeCliSession(sessionName) {
   return callPortal('revoke_session', {
     httpMethod: 'POST',
     body: { session_name: sessionName },
+  });
+}
+
+export async function adminCreateUser(payload) {
+  return callPortal('admin_create_user', {
+    httpMethod: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminUpdateUser(payload) {
+  return callPortal('admin_update_user', {
+    httpMethod: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminDeleteUser(payload) {
+  return callPortal('admin_delete_user', {
+    httpMethod: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminUpdateUserQuota(payload) {
+  return callPortal('admin_update_user_quota', {
+    httpMethod: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminUpdateDefaultQuota(payload) {
+  return callPortal('admin_update_default_quota', {
+    httpMethod: 'POST',
+    body: payload,
   });
 }
 

@@ -1,5 +1,6 @@
-import React from 'react';
-import { ArrowUpRight, Layers, Shield, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowUpRight, Layers, Minus, Plus, Shield, Sliders, User } from 'lucide-react';
+import { adminUpdateUserQuota } from '../api.js';
 
 export function WorkspacesView({
   viewer,
@@ -7,33 +8,73 @@ export function WorkspacesView({
   namespaces = [],
   activeWorkspace,
   onSelectWorkspace,
+  onMutated,
+  onOpenUsersQuotas,
 }) {
   const isAdmin = Boolean(viewer?.isAdmin);
+  const [busyUser, setBusyUser] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  const adjustQuota = async (ws, delta) => {
+    const current = Number(ws.maxApps ?? 5);
+    const next = Math.max(0, Math.min(100, current + delta));
+    if (next === current) return;
+    setBusyUser(ws.user);
+    setErrMsg('');
+    try {
+      await adminUpdateUserQuota({ user_email: ws.user, max_apps: next, sync_k8s: 0 });
+      if (onMutated) await onMutated();
+    } catch (err) {
+      setErrMsg(err.message || 'Failed to update workspace quota');
+    } finally {
+      setBusyUser('');
+    }
+  };
 
   return (
     <div className="space-y-7">
-      <div>
-        <div className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
-          {isAdmin ? 'Cluster Fleet · Tenant Isolation' : 'Workspace Boundary'}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <div className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
+            {isAdmin ? 'Cluster Fleet · Tenant Isolation' : 'Workspace Boundary'}
+          </div>
+          <h1 className="text-[22px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
+            {isAdmin ? 'Workspaces' : 'My Workspace'}
+          </h1>
+          <p className="text-[13px] text-slate-700 mt-1">
+            {isAdmin
+              ? 'Inspect isolated user workspaces, live resource footprints, quotas, and deploy reliability across the fleet.'
+              : 'Every application you deploy stays isolated inside your private workspace with clear quota tracking.'}
+          </p>
         </div>
-        <h1 className="text-[22px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
-          {isAdmin ? 'Workspaces' : 'My Workspace'}
-        </h1>
-        <p className="text-[13px] text-slate-700 mt-1">
-          {isAdmin
-            ? 'Inspect isolated user workspaces, live resource footprints, quotas, and deploy reliability across the fleet.'
-            : 'Every application you deploy stays isolated inside your private workspace with clear quota tracking.'}
-        </p>
+
+        {isAdmin && onOpenUsersQuotas && (
+          <button
+            type="button"
+            onClick={onOpenUsersQuotas}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors shadow-xs"
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Manage Users &amp; Quotas</span>
+          </button>
+        )}
       </div>
+
+      {errMsg && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[12.5px]">
+          {errMsg}
+        </div>
+      )}
 
       {/* Workspace Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {workspaces.map((ws) => {
           const isSelected = activeWorkspace === ws.email || activeWorkspace === ws.user;
-          const maxApps = Number(ws.maxApps || 5);
+          const maxApps = Number(ws.maxApps ?? 5);
           const activeApps = Number(ws.activeApps || 0);
           const quotaLeft = ws.quotaLeft ?? Math.max(0, maxApps - activeApps);
-          const pct = Math.min(100, Math.round((activeApps / maxApps) * 100));
+          const pct = maxApps > 0 ? Math.min(100, Math.round((activeApps / maxApps) * 100)) : 100;
+          const stepping = busyUser === ws.user;
 
           return (
             <div
@@ -67,14 +108,45 @@ export function WorkspacesView({
                 {/* Quota Meter */}
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-[12px] text-slate-600 mb-1.5">
-                    <span>Quota Left</span>
-                    <span className="font-semibold text-slate-900">
-                      {quotaLeft} / {maxApps} slots
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Quota Left</span>
+                      {ws.isCustomQuota && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#FCE5F4] text-[#C0269B]">
+                          Custom
+                        </span>
+                      )}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={stepping || maxApps <= 0}
+                          onClick={() => adjustQuota(ws, -1)}
+                          title="Decrease max app slots"
+                          className="w-5 h-5 rounded border border-slate-200 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 flex items-center justify-center disabled:opacity-40"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                      )}
+                      <span>
+                        {quotaLeft} / {maxApps} slots
+                      </span>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={stepping || maxApps >= 100}
+                          onClick={() => adjustQuota(ws, 1)}
+                          title="Increase max app slots"
+                          className="w-5 h-5 rounded border border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 flex items-center justify-center disabled:opacity-40"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      )}
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#E040C0]"
+                      className={`h-full rounded-full ${maxApps === 0 || activeApps >= maxApps ? 'bg-rose-500' : 'bg-[#E040C0]'}`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>

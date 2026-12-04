@@ -3,6 +3,7 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 from idli_cli.api.auth import get_token_from_request
+from idli_cli.services.quotas import count_user_active_apps, get_user_quota, sync_saas_gateway_prune
 from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
 
@@ -104,9 +105,9 @@ def request_m2m_kubeconfig(app_name=None, slug=None, namespace=None, cluster=Non
     if not target_namespace.startswith(f"saas-{uid}-"):
         frappe.throw(_("Cross-tenant namespace access denied: {0}").format(target_namespace), frappe.PermissionError)
 
-    max_apps_int = int(max_apps or 5)
-    if max_apps_int <= 0:
-        max_apps_int = 5
+    user_email = (frappe.db.get_value("User", user, "email") or user).strip().lower()
+    quota = get_user_quota(user, user_email)
+    max_apps_int = int(quota["maxApps"])
 
     ns_exists = frappe.db.exists("CLI-Namespace", target_namespace)
     if ns_exists:
@@ -125,14 +126,19 @@ def request_m2m_kubeconfig(app_name=None, slug=None, namespace=None, cluster=Non
             frappe.db.commit()
             frappe.throw(_("Access denied for namespace {0}").format(target_namespace), frappe.PermissionError)
         if ns_doc.status != "Active":
+            active_cnt = count_user_active_apps(user, user_email, uid)
+            is_sys_mgr = "System Manager" in frappe.get_roles(user)
+            if active_cnt >= max_apps_int and (not is_sys_mgr or quota["isCustomQuota"] or max_apps_int == 0):
+                frappe.throw(
+                    _("Quota reached: maximum {0} apps per account (delete an old app first)").format(max_apps_int),
+                    frappe.PermissionError,
+                )
             ns_doc.status = "Active"
             ns_doc.save(ignore_permissions=True)
     else:
-        active_cnt = frappe.db.count(
-            "CLI-Namespace",
-            {"owner_user": user, "status": "Active", "namespace_name": ["like", f"saas-{uid}-%"]},
-        )
-        if active_cnt >= max_apps_int and "System Manager" not in frappe.get_roles(user):
+        active_cnt = count_user_active_apps(user, user_email, uid)
+        is_sys_mgr = "System Manager" in frappe.get_roles(user)
+        if active_cnt >= max_apps_int and (not is_sys_mgr or quota["isCustomQuota"] or max_apps_int == 0):
             frappe.throw(
                 _("Quota reached: maximum {0} apps per account (delete an old app first)").format(max_apps_int),
                 frappe.PermissionError,
@@ -251,6 +257,7 @@ def m2m_teardown_namespace(app_name=None, slug=None, namespace=None, token=None)
             frappe.throw(_("Forbidden"), frappe.PermissionError)
 
     TeleportM2MService().delete_tenant_namespace(target_namespace)
+    sync_saas_gateway_prune(user_id=uid, email=user, slug=app_slug, namespace=target_namespace)
 
     deps = frappe.get_all("CLI-Deployment", filters={"cli_namespace": target_namespace}, fields=["name"])
     for dep in deps:

@@ -11,9 +11,10 @@ import { Header } from './components/Header.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { OverviewView } from './components/OverviewView.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
+import { UsersQuotasView } from './components/UsersQuotasView.jsx';
 import { WorkspacesView } from './components/WorkspacesView.jsx';
 
-const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'audit', 'sessions', 'cli']);
+const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'users', 'audit', 'sessions', 'cli']);
 
 function readTabFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
@@ -135,6 +136,8 @@ export default function App() {
   const isAdmin = Boolean(viewer?.isAdmin);
   const deployments = bootstrap?.deployments || [];
   const workspaces = bootstrap?.workspaces || [];
+  const users = bootstrap?.users || [];
+  const quotaDefaults = bootstrap?.quotaDefaults || null;
   const namespaces = bootstrap?.namespaces || [];
   const auditLogs = bootstrap?.auditLogs || [];
   const sessions = bootstrap?.sessions || [];
@@ -144,11 +147,11 @@ export default function App() {
   const deployStats = bootstrap?.deployStats || null;
   const deployTimeline = bootstrap?.deployTimeline || null;
 
-  const defaultMaxApps = Number(viewer?.maxApps || 5);
+  const defaultMaxApps = Number(viewer?.maxApps ?? quotaDefaults?.maxApps ?? 5);
   const quotaByOwner = useMemo(() => {
     const map = {};
     for (const ws of workspaces) {
-      const max = Number(ws.maxApps || defaultMaxApps);
+      const max = Number(ws.maxApps ?? defaultMaxApps);
       const active = Number(ws.activeApps || 0);
       const entry = { quotaLeft: Math.max(0, max - active), maxApps: max };
       if (ws.email) map[ws.email.toLowerCase()] = entry;
@@ -223,6 +226,7 @@ export default function App() {
           counts={{
             deployments: deployments.length,
             workspaces: workspaces.length,
+            users: users.length,
             sessions: sessions.filter((s) => s.status === 'Active').length,
           }}
           onLogout={handleLogout}
@@ -242,6 +246,7 @@ export default function App() {
               counts={{
                 deployments: deployments.length,
                 workspaces: workspaces.length,
+                users: users.length,
                 sessions: sessions.filter((s) => s.status === 'Active').length,
               }}
               onLogout={handleLogout}
@@ -463,10 +468,25 @@ export default function App() {
               workspaces={workspaces}
               namespaces={namespaces}
               activeWorkspace={workspaceFilter}
+              onMutated={() => loadBootstrap()}
+              onOpenUsersQuotas={() => selectTab('users')}
               onSelectWorkspace={async (wsEmail) => {
                 if (isAdmin) {
                   await handleChangeWorkspace(wsEmail);
                 }
+                selectTab('deployments');
+              }}
+            />
+          )}
+
+          {activeTab === 'users' && isAdmin && (
+            <UsersQuotasView
+              viewer={viewer}
+              users={users}
+              quotaDefaults={quotaDefaults}
+              onMutated={() => loadBootstrap()}
+              onInspectWorkspace={async (wsEmail) => {
+                await handleChangeWorkspace(wsEmail);
                 selectTab('deployments');
               }}
             />

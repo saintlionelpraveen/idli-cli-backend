@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   LogOut,
   Terminal,
+  Users,
 } from 'lucide-react';
 import { IdliLogo } from './Logo.jsx';
 
@@ -38,6 +39,9 @@ export function Sidebar({
       icon: Layers,
       count: counts.workspaces,
     },
+    ...(isAdmin
+      ? [{ id: 'users', label: 'Users & Quotas', icon: Users, count: counts.users }]
+      : []),
     { id: 'audit', label: 'Audit Logs', icon: Activity },
     { id: 'sessions', label: 'CLI Sessions', icon: KeyRound, count: counts.sessions },
   ];

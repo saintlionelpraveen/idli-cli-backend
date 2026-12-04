@@ -35,7 +35,7 @@ export function OverviewView({
 
   const activeApps = deployments.filter((d) => String(d.status).toLowerCase() !== 'stopped');
   const deployedCount = deployments.filter((d) => d.status === 'Deployed').length;
-  const maxApps = Number(viewer?.maxApps || 5);
+  const maxApps = Number(viewer?.maxApps ?? 5);
   const ownWs = workspaces[0];
   const usedApps = isAdmin ? activeApps.length : Number(ownWs?.activeApps ?? activeApps.length);
   const quotaLeft = Math.max(0, maxApps - usedApps);
@@ -508,8 +508,8 @@ export function OverviewView({
                         <td className="px-4 py-2.5 text-slate-700">
                           <span className="font-semibold">{ws.activeApps}</span> active ·{' '}
                           <span className="text-slate-500">
-                            {ws.quotaLeft ?? Math.max(0, (ws.maxApps || 5) - (ws.activeApps || 0))}/
-                            {ws.maxApps || 5} left
+                            {ws.quotaLeft ?? Math.max(0, (ws.maxApps ?? 5) - (ws.activeApps || 0))}/
+                            {ws.maxApps ?? 5} left
                           </span>
                         </td>
                         <td className="px-4 py-2.5 font-mono text-slate-700">{ws.cpuUsedM || 0}m</td>

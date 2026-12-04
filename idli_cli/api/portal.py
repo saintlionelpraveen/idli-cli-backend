@@ -8,11 +8,22 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime, now_datetime
 from idli_cli.api.auth import (
+    _create_frappe_user,
     _issue_session,
     _user_role,
     cli_logout,
     cli_register_api,
     get_token_from_request,
+)
+from idli_cli.services.quotas import (
+    count_user_active_apps,
+    delete_user_quota,
+    get_all_quota_rows,
+    get_default_quota,
+    get_user_quota,
+    set_user_quota,
+    sync_saas_gateway_prune,
+    sync_user_k8s_resource_quotas,
 )
 from idli_cli.services.teleport import TeleportM2MService, tenant_user_id
 
@@ -504,14 +515,46 @@ def _find_login_user(username: str) -> str:
 
 def _max_apps_limit() -> int:
     try:
-        gov_path = os.path.join(frappe.get_site_path(".."), "bench_governance.json")
-        if os.path.exists(gov_path):
-            with open(gov_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return int(data.get("global_limits", {}).get("default_max_apps", 5) or 5)
+        return int(get_default_quota().get("maxApps", 5))
     except Exception:
-        pass
-    return 5
+        return 5
+
+
+def _attach_quota_profile(prof: dict) -> dict:
+    q = get_user_quota(prof["user"], prof["email"])
+    active_apps = count_user_active_apps(prof["user"], prof["email"], prof["userId"])
+    prof["maxApps"] = q["maxApps"]
+    prof["activeApps"] = active_apps
+    prof["quotaLeft"] = max(0, q["maxApps"] - active_apps)
+    prof["isCustomQuota"] = q["isCustomQuota"]
+    prof["maxCpuM"] = q["maxCpuM"]
+    prof["maxMemMi"] = q["maxMemMi"]
+    prof["maxStorageGi"] = q["maxStorageGi"]
+    prof["maxReplicas"] = q["maxReplicas"]
+    return prof
+
+
+def _require_admin():
+    viewer = _resolve_portal_user(required=True)
+    prof = _user_profile(viewer)
+    if not prof["isAdmin"]:
+        frappe.throw(_("Administrator privileges required"), frappe.PermissionError)
+    return viewer, prof
+
+
+def _resolve_target_user(identifier: str) -> str:
+    raw = (identifier or "").strip()
+    if not raw:
+        frappe.throw(_("Target user is required"), frappe.ValidationError)
+    if frappe.db.exists("User", raw):
+        return raw
+    low = raw.lower()
+    if frappe.db.exists("User", low):
+        return low
+    matched = frappe.db.get_value("User", {"email": low}, "name")
+    if matched:
+        return matched
+    frappe.throw(_("User '{0}' not found").format(raw), frappe.DoesNotExistError)
 
 
 def _with_ephemeral_kubeconfig(service: TeleportM2MService, owner_email: str, target_namespace: str, fn):
@@ -664,9 +707,8 @@ def portal_session():
     user = _resolve_portal_user(required=False)
     if not user:
         return {"authenticated": False, "csrfToken": _csrf_token()}
-    prof = _user_profile(user)
+    prof = _attach_quota_profile(_user_profile(user))
     prof["authenticated"] = True
-    prof["maxApps"] = _max_apps_limit()
     prof["csrfToken"] = _csrf_token()
     prof["token"] = _ensure_portal_token(user)
     return prof
@@ -689,7 +731,7 @@ def portal_login(username=None, password=None):
     if not frappe.db.get_value("User", user, "enabled"):
         frappe.throw(_("Account is disabled in Frappe"), frappe.AuthenticationError)
 
-    prof = _user_profile(user)
+    prof = _attach_quota_profile(_user_profile(user))
     try:
         TeleportM2MService().ensure_teleport_user(prof["email"], prof["userId"])
     except Exception as exc:
@@ -708,7 +750,6 @@ def portal_login(username=None, password=None):
         "authenticated": True,
         "token": token,
         "expires_at": expires_at,
-        "maxApps": _max_apps_limit(),
         "csrfToken": _csrf_token(),
         **prof,
     }
@@ -729,12 +770,11 @@ def portal_register(email=None, password=None, full_name=None):
         frappe.local.login_manager.login_as(user)
     except Exception:
         pass
-    prof = _user_profile(user)
+    prof = _attach_quota_profile(_user_profile(user))
     return {
         "authenticated": True,
         "token": res["token"],
         "expires_at": res["expires_at"],
-        "maxApps": _max_apps_limit(),
         "csrfToken": _csrf_token(),
         **prof,
     }
@@ -754,22 +794,38 @@ def portal_logout():
     return res
 
 
-def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest_deps: list[dict], all_deps: list[dict], max_apps: int) -> list[dict]:
+def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest_deps: list[dict], all_deps: list[dict], defaults: dict, overrides: dict) -> tuple[list[dict], list[dict]]:
     user_meta = {}
+    all_users_map = {}
     users = frappe.get_all(
         "User",
-        filters={"enabled": 1, "name": ["not in", ["Guest"]]},
-        fields=["name", "email", "full_name", "user_type"],
+        filters={"name": ["not in", ["Guest"]]},
+        fields=["name", "email", "full_name", "user_type", "enabled", "creation"],
     )
+    active_sess_rows = frappe.get_all(
+        "CLI-User Session",
+        filters={"status": "Active", "expires_at": (">", now_datetime())},
+        fields=["user"],
+    )
+    sess_counts = {}
+    for sr in active_sess_rows:
+        uk = (sr.get("user") or "").strip().lower()
+        if uk:
+            sess_counts[uk] = sess_counts.get(uk, 0) + 1
+
     for u in users:
         em = (u.get("email") or u["name"]).strip().lower()
         key = u["name"].lower()
+        q = get_user_quota(u["name"], em, defaults=defaults, overrides=overrides)
         info = {
             "user": u["name"],
             "email": em,
             "fullName": (u.get("full_name") or em.split("@")[0]).strip(),
             "userId": tenant_user_id(em),
             "role": _user_role(u["name"]),
+            "enabled": bool(u.get("enabled")),
+            "creation": str(u.get("creation") or ""),
+            "activeSessions": sess_counts.get(key, 0) + (sess_counts.get(em, 0) if em != key else 0),
             "namespaces": [],
             "activeApps": 0,
             "deployedApps": 0,
@@ -777,10 +833,24 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
             "totalDeploys": 0,
             "deployedDeploys": 0,
             "failedDeploys": 0,
-            "maxApps": max_apps,
+            "maxApps": q["maxApps"],
+            "isCustomQuota": q["isCustomQuota"],
+            "customMaxApps": q["customMaxApps"],
+            "maxCpuM": q["maxCpuM"],
+            "maxMemMi": q["maxMemMi"],
+            "maxStorageGi": q["maxStorageGi"],
+            "maxReplicas": q["maxReplicas"],
+            "quotaNotes": q["notes"],
+            "quotaUpdatedAt": q["updatedAt"],
+            "cpuUsedM": 0,
+            "memUsedMi": 0,
+            "memLimitMi": 0,
+            "storageGi": 0.0,
         }
-        user_meta[key] = info
-        user_meta[em] = info
+        all_users_map[key] = info
+        if info["enabled"]:
+            user_meta[key] = info
+            user_meta[em] = info
 
     seen_ids = set()
     workspaces = []
@@ -789,14 +859,18 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
         k = (owner_key or "").strip().lower()
         if not k:
             return None
-        ws = user_meta.get(k)
+        ws = user_meta.get(k) or all_users_map.get(k)
         if not ws:
+            q = get_user_quota(k, k, defaults=defaults, overrides=overrides)
             ws = {
                 "user": owner_key,
                 "email": k,
                 "fullName": k.split("@")[0],
                 "userId": tenant_user_id(k),
                 "role": "user",
+                "enabled": True,
+                "creation": "",
+                "activeSessions": 0,
                 "namespaces": [],
                 "activeApps": 0,
                 "deployedApps": 0,
@@ -804,7 +878,19 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
                 "totalDeploys": 0,
                 "deployedDeploys": 0,
                 "failedDeploys": 0,
-                "maxApps": max_apps,
+                "maxApps": q["maxApps"],
+                "isCustomQuota": q["isCustomQuota"],
+                "customMaxApps": q["customMaxApps"],
+                "maxCpuM": q["maxCpuM"],
+                "maxMemMi": q["maxMemMi"],
+                "maxStorageGi": q["maxStorageGi"],
+                "maxReplicas": q["maxReplicas"],
+                "quotaNotes": q["notes"],
+                "quotaUpdatedAt": q["updatedAt"],
+                "cpuUsedM": 0,
+                "memUsedMi": 0,
+                "memLimitMi": 0,
+                "storageGi": 0.0,
             }
             user_meta[k] = ws
         return ws
@@ -833,14 +919,21 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
                 ws["failedDeploys"] += 1
 
     def finalize_ws(ws: dict):
-        ws["quotaLeft"] = max(0, max_apps - int(ws.get("activeApps") or 0))
+        ws_max = int(ws["maxApps"]) if ws.get("maxApps") is not None else int(defaults["maxApps"])
+        ws["maxApps"] = ws_max
+        ws["quotaLeft"] = max(0, ws_max - int(ws.get("activeApps") or 0))
         completed = ws["deployedDeploys"] + ws["failedDeploys"]
         ws["successRatePct"] = round((ws["deployedDeploys"] / completed) * 100.0, 1) if completed > 0 else (100.0 if ws["deployedDeploys"] > 0 else 0.0)
         if not viewer_prof["isAdmin"]:
             ws.pop("runningReplicas", None)
         return ws
 
+    all_users_list = []
     if viewer_prof["isAdmin"]:
+        for uinfo in all_users_map.values():
+            all_users_list.append(finalize_ws(dict(uinfo)))
+        all_users_list.sort(key=lambda w: (0 if w["role"] == "admin" else 1, 0 if w["enabled"] else 1, -w["activeApps"], w["email"]))
+
         for ws in user_meta.values():
             uid = ws["user"].lower()
             if uid in seen_ids:
@@ -854,7 +947,7 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
         if own:
             workspaces.append(finalize_ws(own))
 
-    return workspaces
+    return workspaces, all_users_list
 
 
 @frappe.whitelist(allow_guest=True)
@@ -865,9 +958,9 @@ def portal_bootstrap(workspace=None, include_history=0):
     - Standard users strictly see ONLY their own isolated workspace, deployments, sessions & audits.
     """
     viewer = _resolve_portal_user(required=True)
-    prof = _user_profile(viewer)
+    prof = _attach_quota_profile(_user_profile(viewer))
     is_admin = prof["isAdmin"]
-    max_apps = _max_apps_limit()
+    defaults, overrides = get_all_quota_rows()
     history_flag = str(include_history).strip().lower() in ("1", "true", "yes")
 
     # Fetch all records (role enforcement happens strictly below)
@@ -931,7 +1024,7 @@ def portal_bootstrap(workspace=None, include_history=0):
             latest_map[key] = d
     latest_deps = [d for d in latest_map.values() if d["isM2M"]]
 
-    workspaces = _build_workspaces_list(prof, visible_namespaces, latest_deps, visible_deps_all, max_apps)
+    workspaces, all_users = _build_workspaces_list(prof, visible_namespaces, latest_deps, visible_deps_all, defaults, overrides)
 
     # Resolve active workspace filter
     req_ws = (workspace or "").strip().lower()
@@ -1036,10 +1129,21 @@ def portal_bootstrap(workspace=None, include_history=0):
         except Exception as exc:
             frappe.logger().warning(f"portal_bootstrap admin metrics skipped: {exc}")
 
+        ws_metrics_by_user = {w["user"].lower(): w for w in workspaces}
+        for urow in all_users:
+            wm = ws_metrics_by_user.get(urow["user"].lower())
+            if wm:
+                urow["cpuUsedM"] = wm.get("cpuUsedM", 0)
+                urow["memUsedMi"] = wm.get("memUsedMi", 0)
+                urow["memLimitMi"] = wm.get("memLimitMi", 0)
+                urow["storageGi"] = wm.get("storageGi", 0.0)
+
     return {
-        "viewer": {**prof, "maxApps": max_apps},
+        "viewer": prof,
         "activeWorkspace": active_ws,
         "workspaces": workspaces,
+        "users": all_users if is_admin else [],
+        "quotaDefaults": defaults if is_admin else None,
         "deployments": scoped_deps,
         "namespaces": scoped_ns,
         "auditLogs": audit_logs,
@@ -1328,6 +1432,7 @@ def deployment_action(name=None, action=None, replicas=None):
     svc = TeleportM2MService()
     if act == "delete":
         svc.delete_tenant_namespace(ns)
+        sync_saas_gateway_prune(user_id=tenant_user_id(owner_email), email=owner_email, slug=app, namespace=ns)
         for row in frappe.get_all("CLI-Deployment", filters={"cli_namespace": ns}, pluck="name"):
             frappe.db.set_value("CLI-Deployment", row, {
                 "status": "Stopped",
@@ -1412,3 +1517,348 @@ def revoke_session(session_name=None):
     _audit(viewer, "logout", "", "Success", f"Revoked CLI session {sess.name} for {sess.user}")
     frappe.db.commit()
     return {"status": "success", "session": sess.name}
+
+
+def _to_bool(val, default=False) -> bool:
+    if val is None or val == "":
+        return default
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ("1", "true", "yes", "on")
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_create_user(
+    email=None,
+    password=None,
+    full_name=None,
+    role="user",
+    max_apps=None,
+    max_cpu_m=None,
+    max_mem_mi=None,
+    max_storage_gi=None,
+    max_replicas=None,
+    notes="",
+):
+    """Admin-only: provision a new Frappe + Teleport user with optional custom quotas."""
+    viewer, _prof = _require_admin()
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        frappe.throw(_("A valid email address is required"), frappe.ValidationError)
+
+    role_norm = "admin" if str(role or "").strip().lower() == "admin" else "user"
+    created_user = _create_frappe_user(clean_email, password, full_name or "", role=role_norm)
+    uid = tenant_user_id(created_user)
+
+    teleport_synced = True
+    try:
+        TeleportM2MService().ensure_teleport_user(created_user, uid)
+    except Exception as exc:
+        teleport_synced = False
+        frappe.logger().warning(f"Teleport user sync skipped for {created_user}: {exc}")
+
+    has_custom = (
+        (max_apps is not None and max_apps != "")
+        or (max_cpu_m is not None and max_cpu_m != "" and int(max_cpu_m) > 0)
+        or (max_mem_mi is not None and max_mem_mi != "" and int(max_mem_mi) > 0)
+        or (max_storage_gi is not None and max_storage_gi != "" and int(max_storage_gi) > 0)
+        or (max_replicas is not None and max_replicas != "" and int(max_replicas) > 0)
+        or bool((notes or "").strip())
+    )
+    if has_custom:
+        quota = set_user_quota(
+            created_user,
+            max_apps=max_apps,
+            max_cpu_m=max_cpu_m,
+            max_mem_mi=max_mem_mi,
+            max_storage_gi=max_storage_gi,
+            max_replicas=max_replicas,
+            notes=notes,
+            updated_by=viewer,
+        )
+    else:
+        quota = get_user_quota(created_user, created_user)
+
+    _audit(
+        viewer,
+        "status",
+        "",
+        "Success",
+        f"Admin {viewer} created user {created_user} (role={role_norm}, max_apps={quota['maxApps']})",
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "success",
+        "user": created_user,
+        "userId": uid,
+        "role": role_norm,
+        "teleportSynced": teleport_synced,
+        "quota": quota,
+    }
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_update_user(user_email=None, full_name=None, enabled=None, role=None, password=None):
+    """Admin-only: update user profile, role (admin/user), enabled state, or password."""
+    viewer, viewer_prof = _require_admin()
+    target = _resolve_target_user(user_email)
+    if target == "Guest":
+        frappe.throw(_("Cannot modify Guest account"), frappe.PermissionError)
+
+    doc = frappe.get_doc("User", target)
+    target_email = (doc.email or doc.name).strip().lower()
+    is_self = target.lower() == viewer.lower() or target_email == viewer_prof["email"]
+
+    if full_name is not None and str(full_name).strip():
+        parts = str(full_name).strip().split(" ", 1)
+        doc.first_name = parts[0]
+        doc.last_name = parts[1] if len(parts) > 1 else ""
+
+    if enabled is not None and enabled != "":
+        next_enabled = 1 if _to_bool(enabled, True) else 0
+        if next_enabled == 0 and (target == "Administrator" or is_self):
+            frappe.throw(_("Cannot disable Administrator or your own active admin account"), frappe.PermissionError)
+        doc.enabled = next_enabled
+
+    if role is not None and str(role).strip():
+        role_norm = "admin" if str(role).strip().lower() == "admin" else "user"
+        if role_norm != "admin" and (target == "Administrator" or is_self):
+            frappe.throw(_("Cannot remove admin privileges from Administrator or your own account"), frappe.PermissionError)
+        existing_roles = [r.role for r in (doc.roles or [])]
+        if role_norm == "admin":
+            if "Desk User" not in existing_roles:
+                doc.append("roles", {"role": "Desk User"})
+            if "System Manager" not in existing_roles:
+                doc.append("roles", {"role": "System Manager"})
+        else:
+            doc.roles = [r for r in (doc.roles or []) if r.role != "System Manager"]
+            if not any(r.role == "Desk User" for r in doc.roles):
+                doc.append("roles", {"role": "Desk User"})
+
+    doc.save(ignore_permissions=True)
+
+    if password is not None and str(password).strip():
+        pwd = str(password)
+        if len(pwd) < 6:
+            frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
+        from frappe.utils.password import update_password
+        update_password(target, pwd)
+
+    if int(doc.enabled or 0) == 0:
+        for s_name in frappe.get_all(
+            "CLI-User Session",
+            filters={"user": ["in", [target, target_email]], "status": "Active"},
+            pluck="name",
+        ):
+            frappe.db.set_value("CLI-User Session", s_name, "status", "Revoked")
+
+    _audit(
+        viewer,
+        "status",
+        "",
+        "Success",
+        f"Admin {viewer} updated user {target} (enabled={doc.enabled}, role={_user_role(target)})",
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "success",
+        "user": target,
+        "email": target_email,
+        "fullName": doc.full_name,
+        "enabled": bool(doc.enabled),
+        "role": _user_role(target),
+    }
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_delete_user(user_email=None, teardown_apps=1):
+    """Admin-only: remove a user, optionally tear down all their K3s namespaces, and clean up sessions/quotas."""
+    viewer, viewer_prof = _require_admin()
+    target = _resolve_target_user(user_email)
+    doc = frappe.get_doc("User", target)
+    target_email = (doc.email or doc.name).strip().lower()
+    is_self = target.lower() == viewer.lower() or target_email == viewer_prof["email"]
+
+    if target in ("Administrator", "Guest") or is_self:
+        frappe.throw(_("Cannot remove Administrator, Guest, or your own account"), frappe.PermissionError)
+
+    uid = tenant_user_id(target_email)
+    do_teardown = _to_bool(teardown_apps, True)
+    torn_down = []
+    warnings = []
+
+    ns_rows = frappe.get_all(
+        "CLI-Namespace",
+        fields=["name", "namespace_name", "owner_user", "status"],
+    )
+    user_namespaces = []
+    for row in ns_rows:
+        owner_val = (row.get("owner_user") or "").strip().lower()
+        ns_name = row.get("namespace_name") or ""
+        if owner_val in (target.lower(), target_email) or ns_name.startswith(f"saas-{uid}-"):
+            user_namespaces.append(row)
+
+    if do_teardown:
+        svc = TeleportM2MService()
+        for row in user_namespaces:
+            ns_name = row["namespace_name"]
+            if ns_name.startswith("saas-") and row.get("status") == "Active":
+                try:
+                    svc.delete_tenant_namespace(ns_name)
+                    torn_down.append(ns_name)
+                except Exception as exc:
+                    warnings.append(f"{ns_name}: {exc}")
+            frappe.db.set_value("CLI-Namespace", row["name"], "status", "Terminating")
+
+        for dep_name in frappe.get_all(
+            "CLI-Deployment",
+            filters={"user": ["in", [target, target_email]]},
+            pluck="name",
+        ):
+            frappe.db.set_value("CLI-Deployment", dep_name, {
+                "status": "Stopped",
+                "running_replicas": 0,
+                "last_action": f"User removed by {viewer}",
+                "last_action_time": now_datetime(),
+            })
+
+    sync_saas_gateway_prune(user_id=uid, email=target_email, delete_user=True)
+
+    for s_name in frappe.get_all(
+        "CLI-User Session",
+        filters={"user": ["in", [target, target_email]]},
+        pluck="name",
+    ):
+        frappe.delete_doc("CLI-User Session", s_name, ignore_permissions=True, force=True, delete_permanently=True)
+
+    delete_user_quota(target)
+    if target_email != target.lower():
+        delete_user_quota(target_email)
+
+    frappe.delete_doc("User", target, force=True, ignore_permissions=True, delete_permanently=True)
+    _audit(
+        viewer,
+        "down",
+        "",
+        "Success",
+        f"Admin {viewer} removed user {target} (tornDown={len(torn_down)})",
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "success",
+        "deletedUser": target,
+        "tornDownNamespaces": torn_down,
+        "warnings": warnings,
+    }
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_update_user_quota(
+    user_email=None,
+    max_apps=None,
+    max_cpu_m=None,
+    max_mem_mi=None,
+    max_storage_gi=None,
+    max_replicas=None,
+    notes=None,
+    reset_to_default=0,
+    sync_k8s=1,
+):
+    """Admin-only: update per-user (or __default__) app slot and K3s compute quotas dynamically."""
+    viewer, _prof = _require_admin()
+    raw_target = (user_email or "").strip()
+    if raw_target == "__default__":
+        quota = set_user_quota(
+            "__default__",
+            max_apps=max_apps,
+            max_cpu_m=max_cpu_m,
+            max_mem_mi=max_mem_mi,
+            max_storage_gi=max_storage_gi,
+            max_replicas=max_replicas,
+            notes=notes,
+            updated_by=viewer,
+        )
+        _audit(
+            viewer,
+            "env-update",
+            "",
+            "Success",
+            f"Admin {viewer} updated global default quota (max_apps={quota['maxApps']})",
+        )
+        frappe.db.commit()
+        return {"status": "success", "user": "__default__", "quota": quota, "syncedNamespaces": [], "warnings": []}
+
+    target = _resolve_target_user(raw_target)
+    doc = frappe.get_doc("User", target)
+    target_email = (doc.email or doc.name).strip().lower()
+    uid = tenant_user_id(target_email)
+
+    if _to_bool(reset_to_default, False):
+        delete_user_quota(target)
+        if target_email != target.lower():
+            delete_user_quota(target_email)
+        quota = get_user_quota(target, target_email)
+        _audit(
+            viewer,
+            "env-update",
+            "",
+            "Success",
+            f"Admin {viewer} reset {target} quota to global default ({quota['maxApps']} apps)",
+        )
+        frappe.db.commit()
+        return {"status": "success", "user": target, "quota": quota, "syncedNamespaces": [], "warnings": []}
+
+    quota = set_user_quota(
+        target_email if "@" in target_email else target.lower(),
+        max_apps=max_apps,
+        max_cpu_m=max_cpu_m,
+        max_mem_mi=max_mem_mi,
+        max_storage_gi=max_storage_gi,
+        max_replicas=max_replicas,
+        notes=notes,
+        updated_by=viewer,
+    )
+    if target.lower() != target_email:
+        delete_user_quota(target.lower())
+
+    synced_ns = []
+    warnings = []
+    if _to_bool(sync_k8s, True):
+        try:
+            synced_ns, warnings = sync_user_k8s_resource_quotas(TeleportM2MService(), target_email, uid, quota)
+        except Exception as exc:
+            warnings.append(str(exc))
+
+    _audit(
+        viewer,
+        "env-update",
+        "",
+        "Success",
+        f"Admin {viewer} set quota for {target} (max_apps={quota['maxApps']}, cpu={quota['maxCpuM']}m, mem={quota['maxMemMi']}Mi)",
+    )
+    frappe.db.commit()
+
+    return {
+        "status": "success",
+        "user": target,
+        "email": target_email,
+        "quota": quota,
+        "syncedNamespaces": synced_ns,
+        "warnings": warnings,
+    }
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_update_default_quota(max_apps=None, max_cpu_m=None, max_mem_mi=None, max_storage_gi=None, max_replicas=None):
+    """Admin-only convenience endpoint to update global default quotas."""
+    return admin_update_user_quota(
+        user_email="__default__",
+        max_apps=max_apps,
+        max_cpu_m=max_cpu_m,
+        max_mem_mi=max_mem_mi,
+        max_storage_gi=max_storage_gi,
+        max_replicas=max_replicas,
+    )
