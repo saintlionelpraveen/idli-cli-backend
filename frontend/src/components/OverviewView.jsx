@@ -1,14 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   HardDrive,
 } from 'lucide-react';
 import { formatRelativeTime, getStatusStyle } from '../api.js';
 import { DotMatrixChart, MiniSparkBars } from './DotMatrixChart.jsx';
 import { DeployMatrixPanel } from './DeployMatrixPanel.jsx';
+import { Pagination, usePagination } from './Pagination.jsx';
 
 function formatGiB(mi) {
   if (!mi) return '0 MiB';
@@ -21,7 +20,6 @@ export function OverviewView({
   workspaces = [],
   deployments = [],
   nodes = [],
-  alerts = [],
   controlPlane = null,
   deployStats = null,
   deployTimeline = null,
@@ -32,6 +30,10 @@ export function OverviewView({
   const isAdmin = Boolean(viewer?.isAdmin);
   const [nodeMetricFilter, setNodeMetricFilter] = useState('all'); // all | cpu | memory | pods
   const [cpMetricFilter, setCpMetricFilter] = useState('health'); // health | restarts
+
+  const lbPagination = usePagination(workspaces, 5);
+  const recentDepPagination = usePagination(deployments, 5);
+  const recentAuditPagination = usePagination(auditLogs, 5);
 
   const activeApps = deployments.filter((d) => String(d.status).toLowerCase() !== 'stopped');
   const deployedCount = deployments.filter((d) => d.status === 'Deployed').length;
@@ -97,7 +99,7 @@ export function OverviewView({
           label: 'QUOTA LEFT',
           value: `${quotaLeft} / ${maxApps}`,
           sub: `${usedApps} active of ${maxApps} workspace slots`,
-          bars: [80, 64, 48, Math.max(20, Math.round((quotaLeft / maxApps) * 100)), 62],
+          bars: [80, 64, 48, Math.max(20, Math.round((quotaLeft / Math.max(1, maxApps)) * 100)), 62],
           accentIndex: 3,
           tone: 'slate',
         },
@@ -270,13 +272,13 @@ export function OverviewView({
       {/* Page Title */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
+          <div className="text-[11px] font-bold tracking-wider uppercase text-slate-600">
             {isAdmin ? 'Cluster Fleet · Admin Telemetry' : 'Workspace Metrics'}
           </div>
-          <h1 className="text-[22px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
+          <h1 className="text-[23px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
             Overview
           </h1>
-          <p className="text-[13px] text-slate-700 mt-1">
+          <p className="text-[13px] text-slate-600 mt-1">
             {isAdmin
               ? 'Live worker-node dot-matrix telemetry, control-plane health, fleet rollout analytics, and tenant usage.'
               : `Live deployment analytics, success rate, and workspace quota for ${viewer?.email}.`}
@@ -285,14 +287,14 @@ export function OverviewView({
         <button
           type="button"
           onClick={onOpenDeployments}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors shadow-xs"
+          className="idli-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] self-start sm:self-auto"
         >
           <span>View All Deployments</span>
           <ArrowUpRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Top KPI Cards with Reference-Style Mini Sparklines (zero card hover) */}
+      {/* Top KPI Cards with layered depth shadows & mini sparklines */}
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 ${
           isAdmin ? 'xl:grid-cols-4' : 'md:grid-cols-3'
@@ -301,13 +303,13 @@ export function OverviewView({
         {metrics.map((m) => (
           <div
             key={m.label}
-            className="p-5 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex items-center justify-between gap-3"
+            className="idli-card idli-card-hover p-5 flex items-center justify-between gap-3"
           >
             <div className="min-w-0">
               <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
                 {m.label}
               </div>
-              <div className="text-[26px] font-semibold text-slate-900 mt-1.5 tabular-nums leading-tight">
+              <div className="text-[27px] font-semibold text-slate-900 mt-1.5 tabular-nums leading-tight">
                 {m.value}
               </div>
               <div className="text-[11.5px] text-slate-500 mt-1.5 truncate">{m.sub}</div>
@@ -317,71 +319,9 @@ export function OverviewView({
         ))}
       </div>
 
-      {/* Admin Live Dot-Matrix Cluster Charts + Alerts */}
+      {/* Admin Live Dot-Matrix Cluster Charts */}
       {isAdmin && (
         <div className="space-y-5">
-          {/* Active Incidents / CrashLoop Alerts */}
-          {alerts.length > 0 ? (
-            <div className="rounded-[14px] border border-rose-200 bg-rose-50/40 overflow-hidden">
-              <div className="px-5 py-3 border-b border-rose-200/70 flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-rose-900">
-                  <AlertTriangle className="w-4 h-4 text-rose-600" />
-                  <span>
-                    Needs Attention ({alerts.length} Active Cluster Incident
-                    {alerts.length === 1 ? '' : 's'})
-                  </span>
-                </span>
-                <span className="text-[11px] font-medium text-rose-700">Live K3s Inspection</span>
-              </div>
-              <div className="divide-y divide-rose-200/50">
-                {alerts.map((al) => {
-                  const targetDep = deployments.find(
-                    (d) => d.name === al.deploymentName || d.cli_namespace === al.namespace
-                  );
-                  return (
-                    <div
-                      key={`${al.namespace}-${al.reason}`}
-                      className="px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white/80"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[13px] font-semibold text-slate-900">{al.appName}</span>
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-rose-100 text-rose-700">
-                            {al.reason}
-                          </span>
-                          {al.restarts > 0 && (
-                            <span className="text-[11px] text-slate-500">{al.restarts} restarts</span>
-                          )}
-                          {al.ownerEmail && (
-                            <span className="text-[11.5px] text-slate-500">· {al.ownerEmail}</span>
-                          )}
-                        </div>
-                        <p className="text-[12px] text-slate-600 truncate mt-0.5">{al.message}</p>
-                      </div>
-                      {targetDep && (
-                        <button
-                          type="button"
-                          onClick={() => onInspectDeployment(targetDep, 'logs')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[12px] font-medium shrink-0 transition-colors"
-                        >
-                          <span>Inspect Logs</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="px-5 py-3 rounded-[14px] border border-emerald-200 bg-emerald-50/50 flex items-center justify-between text-[13px]">
-              <span className="inline-flex items-center gap-2 font-medium text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                All active cluster workloads are healthy — zero CrashLoopBackOff or restart incidents detected.
-              </span>
-            </div>
-          )}
-
           {/* Worker Nodes Matrix + Control Plane Matrix */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <div className="xl:col-span-6">
@@ -396,7 +336,7 @@ export function OverviewView({
                 groups={nodeMatrix.groups}
                 emptyMessage="Node metrics unavailable."
                 filters={
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-50 border border-[#EAECEF]">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100/80 border border-[#E7EAF0]">
                     {[
                       { value: 'all', label: 'All' },
                       { value: 'cpu', label: 'CPU' },
@@ -407,9 +347,9 @@ export function OverviewView({
                         key={opt.value}
                         type="button"
                         onClick={() => setNodeMetricFilter(opt.value)}
-                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors ${
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 ${
                           nodeMetricFilter === opt.value
-                            ? 'bg-white text-slate-900 font-semibold shadow-xs border border-[#EAECEF]/70'
+                            ? 'bg-white text-slate-900 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
                             : 'text-slate-500 hover:text-slate-800 font-medium'
                         }`}
                       >
@@ -443,7 +383,7 @@ export function OverviewView({
                 groups={cpMatrix.groups}
                 emptyMessage="Control plane telemetry loading."
                 filters={
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-50 border border-[#EAECEF]">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100/80 border border-[#E7EAF0]">
                     {[
                       { value: 'health', label: 'Health' },
                       { value: 'restarts', label: 'Restarts' },
@@ -452,9 +392,9 @@ export function OverviewView({
                         key={opt.value}
                         type="button"
                         onClick={() => setCpMetricFilter(opt.value)}
-                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors ${
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 ${
                           cpMetricFilter === opt.value
-                            ? 'bg-white text-slate-900 font-semibold shadow-xs border border-[#EAECEF]/70'
+                            ? 'bg-white text-slate-900 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
                             : 'text-slate-500 hover:text-slate-800 font-medium'
                         }`}
                       >
@@ -476,9 +416,9 @@ export function OverviewView({
             deployStats={stats}
           />
 
-          {/* Per-Tenant Resource Leaderboard */}
+          {/* Per-Tenant Resource Leaderboard with Pagination */}
           {workspaces.length > 0 && (
-            <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+            <div className="idli-card overflow-hidden">
               <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
                 <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
                   <HardDrive className="w-4 h-4 text-[#E040C0]" />
@@ -488,7 +428,7 @@ export function OverviewView({
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[12.5px]">
-                  <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">
+                  <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
                     <tr>
                       <th className="px-4 py-2.5 font-medium">Tenant</th>
                       <th className="px-4 py-2.5 font-medium">Apps / Quota Left</th>
@@ -499,8 +439,8 @@ export function OverviewView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F3F5]">
-                    {workspaces.map((ws) => (
-                      <tr key={ws.email}>
+                    {lbPagination.pageItems.map((ws) => (
+                      <tr key={ws.email} className="hover:bg-[#FDF4FB]/35 transition-colors">
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-slate-900">{ws.fullName || ws.email}</div>
                           <div className="text-[11px] text-slate-400">{ws.email}</div>
@@ -523,7 +463,7 @@ export function OverviewView({
                           {ws.storageGi ? `${ws.storageGi} GiB` : '—'}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
                             {ws.successRatePct ?? 100}% ({ws.totalDeploys || 0})
                           </span>
                         </td>
@@ -532,6 +472,15 @@ export function OverviewView({
                   </tbody>
                 </table>
               </div>
+              <Pagination
+                page={lbPagination.page}
+                totalPages={lbPagination.totalPages}
+                totalItems={lbPagination.totalItems}
+                pageSize={lbPagination.pageSize}
+                onPageChange={lbPagination.setPage}
+                onPageSizeChange={lbPagination.setPageSize}
+                pageSizeOptions={[5, 10, 20]}
+              />
             </div>
           )}
         </div>
@@ -548,93 +497,116 @@ export function OverviewView({
         />
       )}
 
-      {/* Recent Rollouts & Audit */}
+      {/* Recent Rollouts & Audit with Pagination */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold text-slate-900">Recent Deployments</h2>
-            <button
-              type="button"
-              onClick={onOpenDeployments}
-              className="text-[12px] font-medium text-[#E040C0] hover:underline"
-            >
-              Browse cards
-            </button>
-          </div>
-          <div className="divide-y divide-[#F1F3F5]">
-            {deployments.length === 0 ? (
-              <div className="px-5 py-8 text-center text-[13px] text-slate-400">
-                No active deployments in this workspace yet.
-              </div>
-            ) : (
-              deployments.slice(0, 5).map((dep) => {
-                const st = getStatusStyle(dep.status);
-                return (
-                  <button
-                    key={dep.name}
-                    type="button"
-                    onClick={() => onInspectDeployment(dep, isAdmin ? 'pods' : 'info')}
-                    className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-slate-50/70 transition-colors"
-                  >
-                    <div className="min-w-0 pr-3">
-                      <div className="text-[13.5px] font-medium text-slate-900 truncate">
-                        {dep.app_name}
+        <div className="idli-card overflow-hidden flex flex-col justify-between">
+          <div>
+            <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
+              <h2 className="text-[14px] font-semibold text-slate-900">Recent Deployments</h2>
+              <button
+                type="button"
+                onClick={onOpenDeployments}
+                className="text-[12px] font-medium text-[#E040C0] hover:underline"
+              >
+                Browse cards
+              </button>
+            </div>
+            <div className="divide-y divide-[#F1F3F5]">
+              {deployments.length === 0 ? (
+                <div className="px-5 py-8 text-center text-[13px] text-slate-400">
+                  No active deployments in this workspace yet.
+                </div>
+              ) : (
+                recentDepPagination.pageItems.map((dep) => {
+                  const st = getStatusStyle(dep.status);
+                  return (
+                    <button
+                      key={dep.name}
+                      type="button"
+                      onClick={() => onInspectDeployment(dep, isAdmin ? 'pods' : 'info')}
+                      className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-[#FDF4FB]/40 transition-colors"
+                    >
+                      <div className="min-w-0 pr-3">
+                        <div className="text-[13.5px] font-medium text-slate-900 truncate">
+                          {dep.app_name}
+                        </div>
+                        <div className="text-[11.5px] text-slate-500 font-mono truncate">
+                          {dep.cli_namespace}
+                        </div>
                       </div>
-                      <div className="text-[11.5px] text-slate-500 font-mono truncate">
-                        {dep.cli_namespace}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      {isAdmin && (
-                        <span className="text-[12px] text-slate-500">
-                          {dep.running_replicas}/{dep.replicas}
+                      <div className="flex items-center gap-3 shrink-0">
+                        {isAdmin && (
+                          <span className="text-[12px] text-slate-500">
+                            {dep.running_replicas}/{dep.replicas}
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}
+                        >
+                          {st.label}
                         </span>
-                      )}
-                      <span
-                        className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.badge}`}
-                      >
-                        {st.label}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </div>
+          <Pagination
+            page={recentDepPagination.page}
+            totalPages={recentDepPagination.totalPages}
+            totalItems={recentDepPagination.totalItems}
+            pageSize={recentDepPagination.pageSize}
+            onPageChange={recentDepPagination.setPage}
+            compact
+          />
         </div>
 
-        <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
-            <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
-              <Activity className="w-4 h-4 text-[#E040C0]" />
-              Latest Audit Trail
-            </span>
-            <span className="text-[11.5px] text-slate-400">CLI &amp; Portal</span>
-          </div>
-          <div className="divide-y divide-[#F1F3F5]">
-            {auditLogs.length === 0 ? (
-              <div className="px-5 py-8 text-center text-[13px] text-slate-400">
-                No audit events recorded yet.
-              </div>
-            ) : (
-              auditLogs.slice(0, 5).map((log) => (
-                <div key={log.name} className="px-5 py-3 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-slate-900 uppercase">
-                      {log.action}{' '}
-                      <span className="normal-case font-normal text-slate-500">
-                        · {log.target_namespace || log.user}
-                      </span>
-                    </div>
-                    <p className="text-[12px] text-slate-500 truncate mt-0.5">{log.details}</p>
-                  </div>
-                  <span className="text-[11px] text-slate-400 shrink-0">
-                    {formatRelativeTime(log.timestamp)}
-                  </span>
+        <div className="idli-card overflow-hidden flex flex-col justify-between">
+          <div>
+            <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
+              <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
+                <Activity className="w-4 h-4 text-[#E040C0]" />
+                Latest Audit Trail
+              </span>
+              <span className="text-[11.5px] text-slate-400">CLI &amp; Portal</span>
+            </div>
+            <div className="divide-y divide-[#F1F3F5]">
+              {auditLogs.length === 0 ? (
+                <div className="px-5 py-8 text-center text-[13px] text-slate-400">
+                  No audit events recorded yet.
                 </div>
-              ))
-            )}
+              ) : (
+                recentAuditPagination.pageItems.map((log) => (
+                  <div
+                    key={log.name}
+                    className="px-5 py-3 flex items-start justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-900 uppercase">
+                        {log.action}{' '}
+                        <span className="normal-case font-normal text-slate-500">
+                          · {log.target_namespace || log.user}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-slate-500 truncate mt-0.5">{log.details}</p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {formatRelativeTime(log.timestamp)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
+          <Pagination
+            page={recentAuditPagination.page}
+            totalPages={recentAuditPagination.totalPages}
+            totalItems={recentAuditPagination.totalItems}
+            pageSize={recentAuditPagination.pageSize}
+            onPageChange={recentAuditPagination.setPage}
+            compact
+          />
         </div>
       </div>
     </div>

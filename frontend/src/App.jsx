@@ -10,6 +10,7 @@ import { DeploymentDrawer } from './components/DeploymentDrawer.jsx';
 import { Header } from './components/Header.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { OverviewView } from './components/OverviewView.jsx';
+import { Pagination, usePagination } from './components/Pagination.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { UsersQuotasView } from './components/UsersQuotasView.jsx';
 import { WorkspacesView } from './components/WorkspacesView.jsx';
@@ -121,11 +122,6 @@ export default function App() {
     setWorkspaceFilter('');
   };
 
-  const handleChangeWorkspace = async (ws) => {
-    setWorkspaceFilter(ws);
-    await loadBootstrap({ wsOverride: ws });
-  };
-
   const handleToggleHistory = async () => {
     const next = !includeHistory;
     setIncludeHistory(next);
@@ -191,9 +187,15 @@ export default function App() {
     });
   }, [deployments, searchQuery, statusFilter]);
 
+  const deploymentsPagination = usePagination(filteredDeployments, 6, [
+    searchQuery,
+    statusFilter,
+    includeHistory,
+  ]);
+
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
+      <div className="min-h-screen bg-[#FAF9FC] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 rounded-full border-2 border-[#FCE5F4] border-t-[#E040C0] animate-spin" />
           <span className="text-[13px] text-slate-500">Connecting to Frappe backend...</span>
@@ -206,15 +208,10 @@ export default function App() {
     return <LoginView onAuthenticated={handleAuthenticated} />;
   }
 
-  const activeWsLabel =
-    isAdmin && workspaceFilter !== 'all'
-      ? workspaces.find((w) => w.email === workspaceFilter)?.fullName || workspaceFilter
-      : '';
-
   const selectedQuota = selectedDeployment ? getQuotaForDeployment(selectedDeployment) : fallbackQuota;
 
   return (
-    <div className="min-h-screen bg-white flex text-slate-900">
+    <div className="min-h-screen bg-[#FAF9FC] flex text-slate-900">
       {/* Desktop Left Sidebar */}
       <div className="hidden md:flex">
         <Sidebar
@@ -236,7 +233,7 @@ export default function App() {
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="relative z-10 flex">
+          <div className="relative z-10 flex idli-drawer-slide">
             <Sidebar
               activeTab={activeTab}
               onSelectTab={selectTab}
@@ -253,13 +250,13 @@ export default function App() {
             />
           </div>
           <div
-            className="flex-1 bg-slate-950/30 relative"
+            className="idli-backdrop-in flex-1 bg-slate-950/35 backdrop-blur-[1px] relative"
             onClick={() => setMobileMenuOpen(false)}
           >
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="absolute top-4 right-4 p-2 rounded-lg bg-white text-slate-700 shadow"
+              className="absolute top-4 right-4 p-2 rounded-xl bg-white text-slate-700 shadow-lg"
               aria-label="Close navigation"
             >
               <X className="w-4 h-4" />
@@ -269,240 +266,245 @@ export default function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col bg-white">
+      <div className="flex-1 min-w-0 flex flex-col bg-[#FAF9FC]">
         <Header
           viewer={viewer}
-          workspaces={workspaces}
-          activeWorkspace={workspaceFilter || (isAdmin ? 'all' : 'self')}
-          onChangeWorkspace={handleChangeWorkspace}
+          alerts={alerts}
+          deployments={deployments}
           auditLogs={auditLogs}
           nodes={nodes}
           refreshing={dataLoading}
           onRefresh={() => loadBootstrap()}
+          onInspectDeployment={(dep, tabName) => {
+            setSelectedDeployment(dep);
+            setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+          }}
           onLogout={handleLogout}
           onToggleMobileMenu={() => setMobileMenuOpen(true)}
         />
 
         <main className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto">
           {dataError && (
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px]">
+            <div className="idli-fade-up mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] shadow-xs">
               {dataError}
             </div>
           )}
 
-          {activeTab === 'overview' && (
-            <OverviewView
-              viewer={viewer}
-              workspaces={workspaces}
-              deployments={deployments}
-              nodes={nodes}
-              alerts={alerts}
-              controlPlane={controlPlane}
-              deployStats={deployStats}
-              deployTimeline={deployTimeline}
-              auditLogs={auditLogs}
-              onOpenDeployments={() => selectTab('deployments')}
-              onInspectDeployment={(dep, tabName) => {
-                setSelectedDeployment(dep);
-                setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
-              }}
-            />
-          )}
+          <div key={activeTab} className="idli-fade-up">
+            {activeTab === 'overview' && (
+              <OverviewView
+                viewer={viewer}
+                workspaces={workspaces}
+                deployments={deployments}
+                nodes={nodes}
+                controlPlane={controlPlane}
+                deployStats={deployStats}
+                deployTimeline={deployTimeline}
+                auditLogs={auditLogs}
+                onOpenDeployments={() => selectTab('deployments')}
+                onInspectDeployment={(dep, tabName) => {
+                  setSelectedDeployment(dep);
+                  setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+                }}
+              />
+            )}
 
-          {activeTab === 'deploy' && (
-            <DeployView
-              onBack={() => selectTab('deployments')}
-              onDeployed={async () => {
-                await loadBootstrap();
-              }}
-            />
-          )}
+            {activeTab === 'deploy' && (
+              <DeployView
+                onBack={() => selectTab('deployments')}
+                onDeployed={async () => {
+                  await loadBootstrap();
+                }}
+              />
+            )}
 
-          {activeTab === 'deployments' && (
-            <div className="space-y-6">
-              {/* Hero Header Row with prominent magenta Deploy Here button */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                  <div className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
-                    {isAdmin
-                      ? workspaceFilter === 'all'
-                        ? 'Cluster Fleet · Admin'
-                        : `Workspace · ${activeWsLabel}`
-                      : 'Workspace'}
+            {activeTab === 'deployments' && (
+              <div className="space-y-6">
+                {/* Hero Header Row */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div>
+                    <div className="text-[11px] font-bold tracking-wider uppercase text-slate-600">
+                      {isAdmin ? 'Cluster Fleet · Admin' : 'Workspace'}
+                    </div>
+                    <h1 className="text-[23px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
+                      Deployments
+                    </h1>
+                    <p className="text-[13px] text-slate-600 mt-1">
+                      {isAdmin
+                        ? 'Full visibility into live deployed workloads across every developer workspace.'
+                        : 'Deploy project folders, inspect logs, and manage live applications inside your isolated workspace.'}
+                    </p>
                   </div>
-                  <h1 className="text-[22px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
-                    Deployments
-                  </h1>
-                  <p className="text-[13px] text-slate-700 mt-1">
-                    {isAdmin && workspaceFilter === 'all'
-                      ? 'Full visibility into live deployed workloads across every developer workspace.'
-                      : 'Deploy project folders, inspect logs, and manage live applications inside your isolated workspace.'}
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => selectTab('deploy')}
+                    className="idli-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] self-start sm:self-auto"
+                  >
+                    <span>Deploy Here</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => selectTab('deploy')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium self-start sm:self-auto transition-colors shadow-xs"
-                >
-                  <span>Deploy Here</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                {/* Search & Status Filter Pills Row */}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search applications..."
+                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/10 transition-all"
+                    />
+                  </div>
 
-              {/* Search & Status Filter Pills Row */}
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search applications..."
-                    className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0]"
-                  />
-                </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {['All', 'Deployed', 'Deploying', 'Stopped', 'Failed'].map((pill) => {
+                      const active = statusFilter === pill;
+                      return (
+                        <button
+                          key={pill}
+                          type="button"
+                          onClick={() => setStatusFilter(pill)}
+                          className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 ${
+                            active
+                              ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_6px_-1px_rgba(224,64,192,0.2)]'
+                              : 'bg-white border-[#E4E7EC] text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                          }`}
+                        >
+                          {pill}
+                        </button>
+                      );
+                    })}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {['All', 'Deployed', 'Deploying', 'Stopped', 'Failed'].map((pill) => {
-                    const active = statusFilter === pill;
-                    return (
+                    {isAdmin && (
                       <button
-                        key={pill}
                         type="button"
-                        onClick={() => setStatusFilter(pill)}
-                        className={`px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors ${
-                          active
-                            ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
-                            : 'bg-white border-[#E5E7EB] text-slate-600 hover:bg-slate-50'
+                        onClick={handleToggleHistory}
+                        className={`px-3 py-1.5 rounded-xl text-[12px] font-medium border transition-all duration-150 ${
+                          includeHistory
+                            ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+                            : 'bg-white border-[#E4E7EC] text-slate-500 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
                         }`}
                       >
-                        {pill}
+                        {includeHistory ? 'Showing History' : 'Active Fleet Only'}
                       </button>
-                    );
-                  })}
-
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={handleToggleHistory}
-                      className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
-                        includeHistory
-                          ? 'bg-slate-900 border-slate-900 text-white'
-                          : 'bg-white border-[#E5E7EB] text-slate-500 hover:bg-slate-50'
-                      }`}
-                    >
-                      {includeHistory ? 'Showing History' : 'Active Fleet Only'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* 3-Column Card Grid */}
-              {filteredDeployments.length === 0 ? (
-                <div className="rounded-[14px] border border-dashed border-[#E5E7EB] p-12 text-center bg-slate-50/30">
-                  <div className="w-11 h-11 rounded-xl bg-[#FCE5F4] text-[#E040C0] mx-auto flex items-center justify-center mb-3">
-                    <FolderUp className="w-5 h-5" />
+                    )}
                   </div>
-                  <h3 className="text-[15px] font-semibold text-slate-900">
-                    {deployments.length === 0
-                      ? 'No deployments yet in this workspace'
-                      : 'No applications match your filters'}
-                  </h3>
-                  <p className="text-[13px] text-slate-500 max-w-md mx-auto mt-1">
-                    {deployments.length === 0
-                      ? 'Upload a project folder directly from your browser or run idli deploy from your terminal.'
-                      : 'Clear your search or switch the workspace filter above to view workloads.'}
-                  </p>
-                  {deployments.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => selectTab('deploy')}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium transition-colors"
-                    >
-                      <FolderUp className="w-4 h-4" />
-                      <span>Upload Folder &amp; Deploy</span>
-                    </button>
-                  )}
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                  {filteredDeployments.map((dep) => {
-                    const q = getQuotaForDeployment(dep);
-                    return (
-                      <DeploymentCard
-                        key={dep.name}
-                        deployment={dep}
-                        quotaLeft={q.quotaLeft}
-                        maxApps={q.maxApps}
-                        isAdmin={isAdmin}
-                        showOwner={isAdmin && workspaceFilter === 'all'}
-                        onInspect={(d, tabName) => {
-                          setSelectedDeployment(d);
-                          setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
-                        }}
-                        onOpenLogs={(d) => {
-                          setSelectedDeployment(d);
-                          setDrawerTab('logs');
-                        }}
+
+                {/* Paginated 3-Column Card Grid */}
+                {filteredDeployments.length === 0 ? (
+                  <div className="idli-card border-dashed p-12 text-center">
+                    <div className="w-11 h-11 rounded-xl bg-[#FCE5F4] text-[#E040C0] mx-auto flex items-center justify-center mb-3 shadow-xs">
+                      <FolderUp className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-[15px] font-semibold text-slate-900">
+                      {deployments.length === 0
+                        ? 'No deployments yet in this workspace'
+                        : 'No applications match your filters'}
+                    </h3>
+                    <p className="text-[13px] text-slate-500 max-w-md mx-auto mt-1">
+                      {deployments.length === 0
+                        ? 'Upload a project folder directly from your browser or run idli deploy from your terminal.'
+                        : 'Clear your search or status filter above to view workloads.'}
+                    </p>
+                    {deployments.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectTab('deploy')}
+                        className="idli-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px]"
+                      >
+                        <FolderUp className="w-4 h-4" />
+                        <span>Upload Folder &amp; Deploy</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                      {deploymentsPagination.pageItems.map((dep) => {
+                        const q = getQuotaForDeployment(dep);
+                        return (
+                          <DeploymentCard
+                            key={dep.name}
+                            deployment={dep}
+                            quotaLeft={q.quotaLeft}
+                            maxApps={q.maxApps}
+                            isAdmin={isAdmin}
+                            showOwner={isAdmin}
+                            onInspect={(d, tabName) => {
+                              setSelectedDeployment(d);
+                              setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+                            }}
+                            onOpenLogs={(d) => {
+                              setSelectedDeployment(d);
+                              setDrawerTab('logs');
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {filteredDeployments.length > 6 && (
+                      <Pagination
+                        variant="standalone"
+                        page={deploymentsPagination.page}
+                        totalPages={deploymentsPagination.totalPages}
+                        totalItems={deploymentsPagination.totalItems}
+                        pageSize={deploymentsPagination.pageSize}
+                        onPageChange={deploymentsPagination.setPage}
+                        onPageSizeChange={deploymentsPagination.setPageSize}
+                        pageSizeOptions={[6, 9, 15]}
                       />
-                    );
-                  })}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
 
-              {/* Live Filtered Deployments Dot-Matrix Graph right inside Deployments View */}
-              <DeployMatrixPanel
-                title={isAdmin ? 'FLEET DEPLOYMENT TELEMETRY MATRIX' : 'MY DEPLOYMENTS METRICS'}
-                deployTimeline={deployTimeline}
-                deployments={deployments}
-                auditLogs={auditLogs}
-                deployStats={deployStats}
+                {/* Live Filtered Deployments Dot-Matrix Graph */}
+                <DeployMatrixPanel
+                  title={isAdmin ? 'FLEET DEPLOYMENT TELEMETRY MATRIX' : 'MY DEPLOYMENTS METRICS'}
+                  deployTimeline={deployTimeline}
+                  deployments={deployments}
+                  auditLogs={auditLogs}
+                  deployStats={deployStats}
+                />
+              </div>
+            )}
+
+            {activeTab === 'workspaces' && (
+              <WorkspacesView
+                viewer={viewer}
+                workspaces={workspaces}
+                namespaces={namespaces}
+                onMutated={() => loadBootstrap()}
+                onOpenUsersQuotas={() => selectTab('users')}
+                onSelectOwnWorkspace={!isAdmin ? () => selectTab('deployments') : undefined}
               />
-            </div>
-          )}
+            )}
 
-          {activeTab === 'workspaces' && (
-            <WorkspacesView
-              viewer={viewer}
-              workspaces={workspaces}
-              namespaces={namespaces}
-              activeWorkspace={workspaceFilter}
-              onMutated={() => loadBootstrap()}
-              onOpenUsersQuotas={() => selectTab('users')}
-              onSelectWorkspace={async (wsEmail) => {
-                if (isAdmin) {
-                  await handleChangeWorkspace(wsEmail);
-                }
-                selectTab('deployments');
-              }}
-            />
-          )}
+            {activeTab === 'users' && isAdmin && (
+              <UsersQuotasView
+                viewer={viewer}
+                users={users}
+                quotaDefaults={quotaDefaults}
+                onMutated={() => loadBootstrap()}
+              />
+            )}
 
-          {activeTab === 'users' && isAdmin && (
-            <UsersQuotasView
-              viewer={viewer}
-              users={users}
-              quotaDefaults={quotaDefaults}
-              onMutated={() => loadBootstrap()}
-              onInspectWorkspace={async (wsEmail) => {
-                await handleChangeWorkspace(wsEmail);
-                selectTab('deployments');
-              }}
-            />
-          )}
+            {activeTab === 'audit' && <AuditView viewer={viewer} auditLogs={auditLogs} />}
 
-          {activeTab === 'audit' && <AuditView viewer={viewer} auditLogs={auditLogs} />}
+            {activeTab === 'sessions' && (
+              <SessionsView
+                viewer={viewer}
+                sessions={sessions}
+                onRefresh={() => loadBootstrap()}
+              />
+            )}
 
-          {activeTab === 'sessions' && (
-            <SessionsView
-              viewer={viewer}
-              sessions={sessions}
-              onRefresh={() => loadBootstrap()}
-            />
-          )}
-
-          {activeTab === 'cli' && <CliSetupView viewer={viewer} />}
+            {activeTab === 'cli' && <CliSetupView viewer={viewer} />}
+          </div>
         </main>
       </div>
 

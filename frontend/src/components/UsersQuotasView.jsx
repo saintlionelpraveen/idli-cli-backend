@@ -25,12 +25,13 @@ import {
   adminUpdateUser,
   adminUpdateUserQuota,
 } from '../api.js';
+import { Pagination, usePagination } from './Pagination.jsx';
 
 function ModalShell({ title, subtitle, onClose, children }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg rounded-2xl bg-white border border-[#EAECEF] shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#F1F3F5] bg-[#FDF4FB]/60 flex items-start justify-between gap-3">
+    <div className="idli-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]">
+      <div className="idli-modal-in idli-popover w-full max-w-lg rounded-2xl bg-white border border-[#E6E9F0] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#F1F3F5] bg-[#FDF4FB]/70 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-[16px] font-semibold text-slate-900">{title}</h3>
             {subtitle && <p className="text-[12px] text-slate-500 mt-0.5">{subtitle}</p>}
@@ -38,7 +39,7 @@ function ModalShell({ title, subtitle, onClose, children }) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-slate-500 hover:text-slate-800"
+            className="idli-btn-subtle p-1.5 rounded-lg text-slate-500 hover:text-slate-800"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -55,7 +56,6 @@ export function UsersQuotasView({
   users = [],
   quotaDefaults = null,
   onMutated,
-  onInspectWorkspace,
 }) {
   const defMaxApps = Number(quotaDefaults?.maxApps ?? viewer?.maxApps ?? 5);
   const [search, setSearch] = useState('');
@@ -142,6 +142,8 @@ export function UsersQuotasView({
       );
     });
   }, [users, search, filter]);
+
+  const usersPagination = usePagination(filteredUsers, 6, [search, filter]);
 
   const syncDefaultsPanel = () => {
     setDefForm({
@@ -401,10 +403,10 @@ export function UsersQuotasView({
           <button
             type="button"
             onClick={syncDefaultsPanel}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-[13px] font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[13px] font-medium transition-all duration-150 ${
               showDefaults
-                ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
-                : 'bg-white border-[#E5E7EB] text-slate-700 hover:bg-slate-50'
+                ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_6px_-1px_rgba(224,64,192,0.2)]'
+                : 'idli-btn-subtle'
             }`}
           >
             <Settings2 className="w-4 h-4" />
@@ -417,7 +419,7 @@ export function UsersQuotasView({
               setAddForm((prev) => ({ ...prev, max_apps: String(defMaxApps) }));
               setAddOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium transition-colors shadow-xs"
+            className="idli-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px]"
           >
             <UserPlus className="w-4 h-4" />
             <span>Add User</span>
@@ -428,7 +430,7 @@ export function UsersQuotasView({
       {/* Feedback Banner */}
       {banner && (
         <div
-          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-[13px] ${
+          className={`idli-fade-up p-3.5 rounded-xl border shadow-xs flex items-center justify-between gap-3 text-[13px] ${
             banner.type === 'ok'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-700'
@@ -445,7 +447,7 @@ export function UsersQuotasView({
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="p-1 rounded hover:bg-black/5"
+            className="p-1 rounded hover:bg-black/5 transition-colors"
             aria-label="Dismiss notification"
           >
             <X className="w-3.5 h-3.5" />
@@ -457,7 +459,7 @@ export function UsersQuotasView({
       {showDefaults && (
         <form
           onSubmit={handleSaveDefaults}
-          className="rounded-[14px] border border-[#F3CBE7] bg-[#FDF4FB]/50 p-5 space-y-4"
+          className="idli-fade-up idli-card border-[#F3CBE7] bg-gradient-to-br from-[#FDF4FB]/70 to-white p-5 space-y-4"
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
@@ -561,11 +563,11 @@ export function UsersQuotasView({
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-4 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="idli-card idli-card-hover p-4">
           <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
             Total Accounts
           </div>
-          <div className="text-[24px] font-semibold text-slate-900 mt-1 tabular-nums">
+          <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.total}
           </div>
           <div className="text-[11.5px] text-slate-500 mt-1">
@@ -573,11 +575,11 @@ export function UsersQuotasView({
           </div>
         </div>
 
-        <div className="p-4 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="idli-card idli-card-hover p-4">
           <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
             Custom Quotas
           </div>
-          <div className="text-[24px] font-semibold text-slate-900 mt-1 tabular-nums">
+          <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.customCount}
           </div>
           <div className="text-[11.5px] text-slate-500 mt-1">
@@ -585,11 +587,11 @@ export function UsersQuotasView({
           </div>
         </div>
 
-        <div className="p-4 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="idli-card idli-card-hover p-4">
           <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
             Fleet Slot Usage
           </div>
-          <div className="text-[24px] font-semibold text-slate-900 mt-1 tabular-nums">
+          <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.usedSlots} / {summary.totalSlots}
           </div>
           <div className="text-[11.5px] text-slate-500 mt-1">
@@ -597,11 +599,11 @@ export function UsersQuotasView({
           </div>
         </div>
 
-        <div className="p-4 rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="idli-card idli-card-hover p-4">
           <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
             Deploy Success Rate
           </div>
-          <div className="text-[24px] font-semibold text-emerald-600 mt-1 tabular-nums">
+          <div className="text-[25px] font-semibold text-emerald-600 mt-1 tabular-nums">
             {summary.successPct}%
           </div>
           <div className="text-[11.5px] text-slate-500 mt-1">
@@ -619,7 +621,7 @@ export function UsersQuotasView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email, or tenant ID..."
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0]"
+            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/10 transition-all"
           />
         </div>
 
@@ -635,10 +637,10 @@ export function UsersQuotasView({
               key={pill.id}
               type="button"
               onClick={() => setFilter(pill.id)}
-              className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors ${
+              className={`px-3 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 ${
                 filter === pill.id
-                  ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
-                  : 'bg-white border-[#E5E7EB] text-slate-600 hover:bg-slate-50'
+                  ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_6px_-1px_rgba(224,64,192,0.2)]'
+                  : 'bg-white border-[#E4E7EC] text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
               }`}
             >
               {pill.label}
@@ -648,10 +650,10 @@ export function UsersQuotasView({
       </div>
 
       {/* Users & Quotas Table */}
-      <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] overflow-hidden">
+      <div className="idli-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-[12.5px]">
-            <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">
+            <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">User / Tenant</th>
                 <th className="px-4 py-3 font-medium">App Quota (Add / Remove)</th>
@@ -668,7 +670,7 @@ export function UsersQuotasView({
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((u) => {
+                usersPagination.pageItems.map((u) => {
                   const maxApps = Number(u.maxApps ?? defMaxApps);
                   const activeApps = Number(u.activeApps || 0);
                   const quotaLeft = u.quotaLeft ?? Math.max(0, maxApps - activeApps);
@@ -678,7 +680,7 @@ export function UsersQuotasView({
                   const toggleBusy = busyKey === `toggle:${u.user}`;
 
                   return (
-                    <tr key={u.user} className="hover:bg-slate-50/60">
+                    <tr key={u.user} className="hover:bg-[#FDF4FB]/35 transition-colors">
                       {/* User Info */}
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
@@ -820,20 +822,10 @@ export function UsersQuotasView({
                       {/* Actions */}
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
-                          {u.activeApps > 0 && onInspectWorkspace && (
-                            <button
-                              type="button"
-                              onClick={() => onInspectWorkspace(u.email)}
-                              className="px-2.5 py-1.5 rounded-lg border border-[#EAECEF] bg-white hover:bg-slate-50 text-slate-600 text-[11.5px] font-medium"
-                            >
-                              Apps
-                            </button>
-                          )}
-
                           <button
                             type="button"
                             onClick={() => openEditQuota(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#F3CBE7] bg-[#FDF4FB] hover:bg-[#FCE5F4] text-[#C0269B] text-[11.5px] font-medium transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#F3CBE7] bg-[#FDF4FB] hover:bg-[#FCE5F4] text-[#C0269B] text-[11.5px] font-medium shadow-xs transition-colors"
                           >
                             <Sliders className="w-3.5 h-3.5" />
                             <span>Quota</span>
@@ -843,7 +835,7 @@ export function UsersQuotasView({
                             type="button"
                             onClick={() => openEditUser(u)}
                             title="Edit user role, name, or password"
-                            className="p-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-600 transition-colors"
+                            className="idli-btn-subtle p-1.5 rounded-lg text-slate-600"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -855,7 +847,7 @@ export function UsersQuotasView({
                                 disabled={toggleBusy}
                                 onClick={() => handleToggleEnabled(u)}
                                 title={u.enabled ? 'Disable user account' : 'Enable user account'}
-                                className={`p-1.5 rounded-lg border transition-colors disabled:opacity-40 ${
+                                className={`p-1.5 rounded-lg border shadow-xs transition-colors disabled:opacity-40 ${
                                   u.enabled
                                     ? 'border-[#E5E7EB] bg-white hover:bg-amber-50 hover:border-amber-200 text-slate-600 hover:text-amber-700'
                                     : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -871,7 +863,7 @@ export function UsersQuotasView({
                                   setDeleteTeardown(true);
                                 }}
                                 title="Remove user"
-                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 transition-colors"
+                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shadow-xs transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -886,6 +878,15 @@ export function UsersQuotasView({
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={usersPagination.page}
+          totalPages={usersPagination.totalPages}
+          totalItems={usersPagination.totalItems}
+          pageSize={usersPagination.pageSize}
+          onPageChange={usersPagination.setPage}
+          onPageSizeChange={usersPagination.setPageSize}
+          pageSizeOptions={[6, 10, 20]}
+        />
       </div>
 
       {/* Add User Modal */}

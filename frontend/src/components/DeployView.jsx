@@ -262,7 +262,7 @@ export function DeployView({ onBack, onDeployed }) {
       </div>
 
       {/* Main Card */}
-      <div className="bg-white border border-[#EAECEF] rounded-[14px] p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] space-y-6">
+      <div className="idli-card p-6 space-y-6">
         {/* App Name & Optional Port */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-2">

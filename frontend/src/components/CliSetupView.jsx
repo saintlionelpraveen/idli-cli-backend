@@ -16,7 +16,7 @@ function CodeSnippet({ title, command }) {
   };
 
   return (
-    <div className="rounded-xl border border-[#EAECEF] bg-white overflow-hidden">
+    <div className="idli-card overflow-hidden">
       <div className="px-4 py-2.5 bg-slate-50 border-b border-[#EAECEF] flex items-center justify-between">
         <span className="text-[12px] font-medium text-slate-700">{title}</span>
         <button
@@ -52,7 +52,7 @@ export function CliSetupView({ viewer }) {
         </p>
       </div>
 
-      <div className="p-5 rounded-2xl border border-[#F3CBE7] bg-[#FDF4FB] flex items-start gap-3.5">
+      <div className="idli-card p-5 border-[#F3CBE7] bg-gradient-to-br from-[#FDF4FB] to-white flex items-start gap-3.5">
         <div className="w-10 h-10 rounded-xl bg-white border border-[#F3CBE7] text-[#E040C0] flex items-center justify-center shrink-0">
           <Terminal className="w-5 h-5" />
         </div>

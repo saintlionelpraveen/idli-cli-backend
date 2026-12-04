@@ -23,6 +23,7 @@ import {
   getStatusStyle,
   runDeploymentAction,
 } from '../api.js';
+import { Pagination, usePagination } from './Pagination.jsx';
 
 function UsageBar({ label, valueLabel, pct }) {
   const safe = Math.max(0, Math.min(100, Number(pct || 0)));
@@ -97,6 +98,10 @@ export function DeploymentDrawer({
   const resources = detail?.resources;
   const healthSummary = detail?.healthSummary;
   const logsText = detail?.logs || '';
+
+  const podsPagination = usePagination(pods, 5, [deployment?.name]);
+  const eventsPagination = usePagination(k8sEvents, 5, [deployment?.name]);
+  const auditPagination = usePagination(auditEvents, 6, [deployment?.name]);
 
   const triggerAction = async (action, replicasOverride = null) => {
     setActionBusy(action);
@@ -207,8 +212,8 @@ export function DeploymentDrawer({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 backdrop-blur-[1px]">
-      <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-[#EAECEF] flex flex-col">
+    <div className="idli-backdrop-in fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-[2px]">
+      <div className="idli-drawer-slide idli-popover w-full max-w-2xl bg-white h-full border-l border-[#E6E9F0] flex flex-col">
         {/* Drawer Header */}
         <div className="px-6 py-4 border-b border-[#F1F3F5] flex items-start justify-between gap-4 bg-[#FDF4FB]/50">
           <div className="min-w-0">
@@ -350,12 +355,12 @@ export function DeploymentDrawer({
               </div>
 
               {k8sEvents.length > 0 && (
-                <div className="rounded-xl border border-[#EAECEF] bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-slate-50 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
+                <div className="idli-card overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50/90 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
                     Recent Runtime Diagnostics
                   </div>
                   <div className="divide-y divide-[#F1F3F5]">
-                    {k8sEvents.slice(0, 5).map((ev, i) => (
+                    {eventsPagination.pageItems.map((ev, i) => (
                       <div key={i} className="px-4 py-2.5 text-[12px]">
                         <div className="flex items-center justify-between">
                           <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
@@ -367,6 +372,14 @@ export function DeploymentDrawer({
                       </div>
                     ))}
                   </div>
+                  <Pagination
+                    page={eventsPagination.page}
+                    totalPages={eventsPagination.totalPages}
+                    totalItems={eventsPagination.totalItems}
+                    pageSize={eventsPagination.pageSize}
+                    onPageChange={eventsPagination.setPage}
+                    compact
+                  />
                 </div>
               )}
             </div>
@@ -377,17 +390,17 @@ export function DeploymentDrawer({
               {renderHealthAndResources()}
 
               <div className="grid grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
                   <div className="text-[11px] text-slate-400 uppercase font-medium">Ready Replicas</div>
                   <div className="text-[18px] font-semibold text-slate-900 mt-1">
                     {liveDep.running_replicas ?? 0} / {liveDep.replicas ?? 0}
                   </div>
                 </div>
-                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
                   <div className="text-[11px] text-slate-400 uppercase font-medium">Active Pods</div>
                   <div className="text-[18px] font-semibold text-slate-900 mt-1">{pods.length}</div>
                 </div>
-                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/50">
+                <div className="p-3.5 rounded-xl border border-[#EAECEF] bg-slate-50/60 shadow-xs">
                   <div className="text-[11px] text-slate-400 uppercase font-medium">Last Rollout</div>
                   <div className="text-[14px] font-medium text-slate-900 mt-2">
                     {formatRelativeTime(liveDep.last_action_time || liveDep.deployed_at)}
@@ -404,9 +417,9 @@ export function DeploymentDrawer({
                   No running pods found in {deployment.cli_namespace}.
                 </div>
               ) : (
-                <div className="border border-[#EAECEF] rounded-xl overflow-hidden">
+                <div className="idli-card overflow-hidden">
                   <table className="w-full text-left text-[12.5px]">
-                    <thead className="bg-slate-50 border-b border-[#EAECEF] text-slate-500">
+                    <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
                       <tr>
                         <th className="px-3.5 py-2.5 font-medium">Pod</th>
                         <th className="px-3.5 py-2.5 font-medium">Node</th>
@@ -416,8 +429,8 @@ export function DeploymentDrawer({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F1F3F5]">
-                      {pods.map((p) => (
-                        <tr key={p.name}>
+                      {podsPagination.pageItems.map((p) => (
+                        <tr key={p.name} className="hover:bg-[#FDF4FB]/35 transition-colors">
                           <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-800">{p.name}</td>
                           <td className="px-3.5 py-2.5 text-slate-600">{p.node}</td>
                           <td className="px-3.5 py-2.5 font-mono text-[11.5px] text-slate-500">{p.ip}</td>
@@ -438,16 +451,24 @@ export function DeploymentDrawer({
                       ))}
                     </tbody>
                   </table>
+                  <Pagination
+                    page={podsPagination.page}
+                    totalPages={podsPagination.totalPages}
+                    totalItems={podsPagination.totalItems}
+                    pageSize={podsPagination.pageSize}
+                    onPageChange={podsPagination.setPage}
+                    compact
+                  />
                 </div>
               )}
 
               {k8sEvents.length > 0 && (
-                <div className="rounded-xl border border-[#EAECEF] bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-slate-50 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
+                <div className="idli-card overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50/90 border-b border-[#EAECEF] text-[12px] font-semibold text-slate-700">
                     Kubernetes Events
                   </div>
                   <div className="divide-y divide-[#F1F3F5]">
-                    {k8sEvents.slice(0, 6).map((ev, i) => (
+                    {eventsPagination.pageItems.map((ev, i) => (
                       <div key={i} className="px-4 py-2.5 text-[12px]">
                         <div className="flex items-center justify-between">
                           <span className={`font-semibold ${ev.type !== 'Normal' ? 'text-rose-600' : 'text-slate-700'}`}>
@@ -459,6 +480,14 @@ export function DeploymentDrawer({
                       </div>
                     ))}
                   </div>
+                  <Pagination
+                    page={eventsPagination.page}
+                    totalPages={eventsPagination.totalPages}
+                    totalItems={eventsPagination.totalItems}
+                    pageSize={eventsPagination.pageSize}
+                    onPageChange={eventsPagination.setPage}
+                    compact
+                  />
                 </div>
               )}
             </div>
@@ -608,36 +637,46 @@ export function DeploymentDrawer({
           )}
 
           {tab === 'audit' && (
-            <div className="border border-[#EAECEF] rounded-xl overflow-hidden">
+            <div className="idli-card overflow-hidden">
               {auditEvents.length === 0 ? (
                 <div className="py-10 text-center text-[13px] text-slate-400">
                   No namespace audit events found.
                 </div>
               ) : (
-                <div className="divide-y divide-[#F1F3F5]">
-                  {auditEvents.map((ev) => {
-                    const stEv = getStatusStyle(ev.status);
-                    return (
-                      <div key={ev.name} className="px-4 py-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold uppercase text-slate-800">
-                            {ev.action}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[10.5px] border ${stEv.badge}`}>
-                              {ev.status}
+                <>
+                  <div className="divide-y divide-[#F1F3F5]">
+                    {auditPagination.pageItems.map((ev) => {
+                      const stEv = getStatusStyle(ev.status);
+                      return (
+                        <div key={ev.name} className="px-4 py-3 hover:bg-slate-50/60 transition-colors">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-semibold uppercase text-slate-800">
+                              {ev.action}
                             </span>
-                            <span className="text-[11px] text-slate-400">
-                              {formatRelativeTime(ev.timestamp)}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className={`px-1.5 py-0.5 rounded text-[10.5px] border ${stEv.badge}`}>
+                                {ev.status}
+                              </span>
+                              <span className="text-[11px] text-slate-400">
+                                {formatRelativeTime(ev.timestamp)}
+                              </span>
+                            </div>
                           </div>
+                          <p className="text-[12px] text-slate-600 mt-1">{ev.details}</p>
+                          <div className="text-[11px] text-slate-400 mt-1">Actor: {ev.user}</div>
                         </div>
-                        <p className="text-[12px] text-slate-600 mt-1">{ev.details}</p>
-                        <div className="text-[11px] text-slate-400 mt-1">Actor: {ev.user}</div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                  <Pagination
+                    page={auditPagination.page}
+                    totalPages={auditPagination.totalPages}
+                    totalItems={auditPagination.totalItems}
+                    pageSize={auditPagination.pageSize}
+                    onPageChange={auditPagination.setPage}
+                    compact
+                  />
+                </>
               )}
             </div>
           )}

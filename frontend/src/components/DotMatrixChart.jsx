@@ -83,7 +83,7 @@ export function DotMatrixChart({
       : 'w-[6px] h-[6px] sm:w-[8px] sm:h-[8px]';
 
   return (
-    <div className="rounded-[14px] border border-[#EAECEF] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] p-5 flex flex-col justify-between">
+    <div className="idli-card p-5 flex flex-col justify-between">
       {/* Header row */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

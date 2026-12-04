@@ -47,12 +47,12 @@ export function DeploymentCard({
   const summary = buildSiteSummary(deployment, showOwner);
 
   return (
-    <div className="bg-white border border-[#EAECEF] rounded-[14px] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col justify-between">
+    <div className="idli-card idli-card-hover p-5 flex flex-col justify-between">
       <div>
         {/* Card Header: App Icon + Name + Stacked Status */}
         <div className="flex items-center gap-3 min-w-0">
           <div
-            className={`w-10 h-10 rounded-[10px] ${theme.bg} ${theme.text} ring-1 ${theme.ring} flex items-center justify-center font-bold text-[13px] shrink-0`}
+            className={`w-10 h-10 rounded-xl ${theme.bg} ${theme.text} ring-1 ${theme.ring} shadow-[0_2px_6px_rgba(15,23,42,0.08)] flex items-center justify-center font-bold text-[13px] shrink-0`}
           >
             {appInitial || <Box className="w-5 h-5" />}
           </div>
@@ -60,8 +60,9 @@ export function DeploymentCard({
             <h3 className="text-[15px] font-semibold text-slate-900 truncate leading-tight">
               {deployment.app_name}
             </h3>
-            <div className={`text-[12px] font-medium mt-0.5 ${st.text}`}>
-              {st.label}
+            <div className={`inline-flex items-center gap-1.5 text-[12px] font-medium mt-0.5 ${st.text}`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
+              <span>{st.label}</span>
             </div>
           </div>
         </div>
@@ -71,12 +72,12 @@ export function DeploymentCard({
           {summary}
         </p>
 
-        {/* Secondary Outline Chip matching mockup */}
+        {/* Secondary Outline Chip */}
         <div className="mt-3">
           <button
             type="button"
             onClick={() => onInspect(deployment, isAdmin ? 'pods' : 'info')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#EAECEF] bg-white hover:bg-slate-50 hover:border-slate-300 text-[12px] font-medium text-slate-700 transition-colors"
+            className="idli-btn-subtle inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium"
           >
             <span>{isAdmin ? 'Pods & Telemetry' : 'App Details'}</span>
             <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
@@ -91,7 +92,7 @@ export function DeploymentCard({
         <div className="flex items-end justify-between gap-3 mb-4">
           <div>
             <div className="text-[11px] text-slate-400 mb-1">Quota Left</div>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F4F5F7] text-slate-700 text-[12px] font-semibold">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100/90 border border-slate-200/60 text-slate-700 text-[12px] font-semibold tabular-nums">
               {quotaLeft}/{maxApps}
             </span>
           </div>
@@ -111,20 +112,20 @@ export function DeploymentCard({
           )}
         </div>
 
-        {/* Footer Action Row: hover transitions ONLY on buttons */}
+        {/* Footer Action Row */}
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => onOpenLogs(deployment)}
             title="Inspect container logs"
-            className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-[10px] border border-[#EAECEF] bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-600 transition-colors"
+            className="idli-btn-subtle w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-xl text-slate-600"
           >
             <Terminal className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => onInspect(deployment, 'controls')}
-            className="flex-1 h-10 rounded-[10px] bg-[#8E9298] hover:bg-[#73777D] active:scale-[0.99] text-white font-medium text-[13px] transition-all"
+            className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.985] text-white font-medium text-[13px] shadow-[0_2px_8px_-2px_rgba(15,23,42,0.35)] hover:shadow-[0_6px_14px_-3px_rgba(15,23,42,0.4)] transition-all duration-150"
           >
             Manage
           </button>
