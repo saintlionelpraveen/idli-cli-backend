@@ -1,8 +1,8 @@
 import React from 'react';
-import siteSkylineImg from '../assets/site-skyline.jpg';
+import siteSkylineImg from '../assets/site-skyline.png';
 
 /**
- * Fixed, native-resolution architectural skyline backdrop rendered across every view
+ * Fixed, native-resolution transparent PNG skyline backdrop rendered across every view
  * behind interactive surfaces with crisp contrast and zero layout interference.
  */
 export function SiteBackground() {
@@ -12,13 +12,12 @@ export function SiteBackground() {
       className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[#FAF9FC]"
     >
       <div
-        className="absolute inset-x-0 bottom-0 h-[348px] opacity-[0.32]"
+        className="absolute inset-x-0 bottom-0 h-[348px] opacity-[0.34]"
         style={{
           backgroundImage: `url(${siteSkylineImg})`,
           backgroundRepeat: 'repeat-x',
           backgroundPosition: 'bottom center',
           backgroundSize: '580px 348px',
-          mixBlendMode: 'multiply',
         }}
       />
     </div>

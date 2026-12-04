@@ -1,9 +1,9 @@
 import React from 'react';
-import loadingMascotImg from '../assets/loading-mascot.jpg';
+import loadingMascotImg from '../assets/loading-mascot.png';
 
 /**
- * Unified loading visual rendered across initial boot, tab switches,
- * lazy-loaded route suspense fallbacks, and drawer inspection waits.
+ * Unified transparent-PNG loading mascot centered in view whenever loading is active
+ * (initial session bootstrap, uncached lazy route chunk loading, or drawer telemetry waits).
  */
 export function LoadingMascot({
   label = 'Loading...',
@@ -15,13 +15,13 @@ export function LoadingMascot({
       role="status"
       aria-live="polite"
       aria-label={label}
-      className="flex flex-col items-center justify-center gap-3 select-none idli-fade-up"
+      className="flex flex-col items-center justify-center gap-3 select-none idli-fade-up text-center"
     >
       <img
         src={loadingMascotImg}
         alt={label}
-        className={`object-contain mix-blend-multiply doodle-walking-body drop-shadow-xs ${
-          compact ? 'w-20 h-28' : 'w-32 h-44 sm:w-36 sm:h-48'
+        className={`object-contain doodle-walking-body drop-shadow-xs ${
+          compact ? 'w-20 h-24' : 'w-28 h-32 sm:w-32 sm:h-36'
         }`}
       />
       <span className="text-[12.5px] font-medium tracking-wide text-slate-600">
@@ -32,14 +32,22 @@ export function LoadingMascot({
 
   if (fullScreen) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 relative z-10">
+      <div className="fixed inset-0 z-20 flex items-center justify-center p-6">
+        {content}
+      </div>
+    );
+  }
+
+  if (compact) {
+    return (
+      <div className="min-h-[260px] w-full flex items-center justify-center p-6">
         {content}
       </div>
     );
   }
 
   return (
-    <div className="min-h-[360px] flex items-center justify-center p-8">
+    <div className="min-h-[calc(100vh-140px)] w-full flex items-center justify-center p-6">
       {content}
     </div>
   );

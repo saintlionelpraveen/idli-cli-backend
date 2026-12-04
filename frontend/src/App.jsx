@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, FolderUp, Search, X } from 'lucide-react';
 import { fetchBootstrap, getSession, logout } from './api.js';
 import { DeployMatrixPanel } from './components/DeployMatrixPanel.jsx';
@@ -63,27 +63,10 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
-  const [tabSwitching, setTabSwitching] = useState(false);
-  const switchTimerRef = useRef(null);
-
-  useEffect(() => () => {
-    if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
-  }, []);
-
-  const triggerTabLoading = () => {
-    if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
-    setTabSwitching(true);
-    switchTimerRef.current = setTimeout(() => {
-      setTabSwitching(false);
-    }, 280);
-  };
 
   const selectTab = (tabId) => {
     setMobileMenuOpen(false);
-    if (tabId !== activeTab) {
-      triggerTabLoading();
-      setActiveTab(tabId);
-    }
+    setActiveTab(tabId);
     try {
       window.location.hash = `#${tabId}`;
     } catch {
@@ -92,13 +75,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    const onHashChange = () => {
-      const next = readTabFromHash();
-      setActiveTab((prev) => {
-        if (prev !== next) triggerTabLoading();
-        return next;
-      });
-    };
+    const onHashChange = () => setActiveTab(readTabFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -344,12 +321,9 @@ export default function App() {
               </div>
             )}
 
-            {tabSwitching ? (
-              <LoadingMascot label="Loading..." />
-            ) : (
-              <div key={activeTab} className="idli-fade-up">
-                <Suspense fallback={<LoadingMascot label="Loading..." />}>
-                  {activeTab === 'overview' && (
+            <div key={activeTab} className="idli-fade-up">
+              <Suspense fallback={<LoadingMascot label="Loading..." />}>
+                {activeTab === 'overview' && (
               <OverviewView
                 viewer={viewer}
                 workspaces={workspaces}
@@ -573,9 +547,8 @@ export default function App() {
                 onLogout={handleLogout}
               />
             )}
-                  </Suspense>
-                </div>
-              )}
+              </Suspense>
+            </div>
           </main>
         </div>
 
