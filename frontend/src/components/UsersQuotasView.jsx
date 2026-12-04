@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -28,8 +29,8 @@ import {
 import { Pagination, usePagination } from './Pagination.jsx';
 
 function ModalShell({ title, subtitle, onClose, children }) {
-  return (
-    <div className="idli-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]">
+  const modal = (
+    <div className="idli-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-[2px]">
       <div className="idli-modal-in idli-popover w-full max-w-lg rounded-2xl bg-white border border-[#E6E9F0] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#F1F3F5] bg-[#FDF4FB]/70 flex items-start justify-between gap-3">
           <div>
@@ -49,6 +50,7 @@ function ModalShell({ title, subtitle, onClose, children }) {
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
 }
 
 export function UsersQuotasView({

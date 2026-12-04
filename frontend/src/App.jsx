@@ -11,11 +11,12 @@ import { Header } from './components/Header.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { OverviewView } from './components/OverviewView.jsx';
 import { Pagination, usePagination } from './components/Pagination.jsx';
+import { SettingsView } from './components/SettingsView.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { UsersQuotasView } from './components/UsersQuotasView.jsx';
 import { WorkspacesView } from './components/WorkspacesView.jsx';
 
-const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'users', 'audit', 'sessions', 'cli']);
+const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'users', 'audit', 'sessions', 'cli', 'settings']);
 
 function readTabFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
@@ -40,7 +41,6 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
-  const [profileEditTrigger, setProfileEditTrigger] = useState(0);
 
   const selectTab = (tabId) => {
     setActiveTab(tabId);
@@ -269,10 +269,7 @@ export default function App() {
             setSelectedDeployment(dep);
             setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
           }}
-          onEditProfile={() => {
-            selectTab('workspaces');
-            setProfileEditTrigger((n) => n + 1);
-          }}
+          onEditProfile={() => selectTab('settings')}
           onLogout={handleLogout}
           onToggleMobileMenu={() => setMobileMenuOpen(true)}
         />
@@ -473,8 +470,7 @@ export default function App() {
                 onMutated={() => loadBootstrap()}
                 onOpenUsersQuotas={() => selectTab('users')}
                 onSelectOwnWorkspace={!isAdmin ? () => selectTab('deployments') : undefined}
-                openProfileSignal={profileEditTrigger}
-                onConsumedProfileSignal={() => setProfileEditTrigger(0)}
+                onOpenSettings={() => selectTab('settings')}
               />
             )}
 
@@ -498,6 +494,18 @@ export default function App() {
             )}
 
             {activeTab === 'cli' && <CliSetupView viewer={viewer} />}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                viewer={viewer}
+                workspaces={workspaces}
+                deployments={deployments}
+                onMutated={() => loadBootstrap()}
+                onOpenDeployments={() => selectTab('deployments')}
+                onOpenCli={() => selectTab('cli')}
+                onLogout={handleLogout}
+              />
+            )}
           </div>
         </main>
       </div>

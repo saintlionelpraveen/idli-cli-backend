@@ -7,7 +7,7 @@ import {
   KeyRound,
   Layers,
   LayoutGrid,
-  LogOut,
+  Settings,
   Terminal,
   Users,
   X,
@@ -17,7 +17,6 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   isAdmin,
-  onLogout,
   collapsed = false,
   onToggleCollapse,
   mobile = false,
@@ -165,19 +164,8 @@ export function Sidebar({
           collapsed ? 'px-2.5' : 'px-3.5'
         }`}
       >
-        {renderItem({ id: 'cli-setup', label: 'CLI & Setup', icon: Terminal })}
-
-        <button
-          type="button"
-          onClick={onLogout}
-          title={collapsed ? 'Sign Out' : undefined}
-          className={`w-full flex items-center ${
-            collapsed ? 'justify-center px-2' : 'gap-3 px-3'
-          } py-2.5 rounded-xl text-[13.5px] font-normal text-[#6B7280] hover:bg-white/70 hover:text-rose-600 transition-colors`}
-        >
-          <LogOut className="w-4 h-4 shrink-0" />
-          {!collapsed && <span>Sign Out</span>}
-        </button>
+        {renderItem({ id: 'cli', label: 'CLI & Setup', icon: Terminal })}
+        {renderItem({ id: 'settings', label: 'Settings', icon: Settings })}
       </div>
     </aside>
   );

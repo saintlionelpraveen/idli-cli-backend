@@ -142,24 +142,24 @@
 }
 
 .idli-fade-up {
-  animation: idliFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: idliFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .idli-popover-in {
   transform-origin: top right;
-  animation: idliPopoverIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: idliPopoverIn 180ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .idli-modal-in {
-  animation: idliModalIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: idliModalIn 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .idli-drawer-slide {
-  animation: idliDrawerSlide 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: idliDrawerSlide 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .idli-backdrop-in {
-  animation: idliBackdropIn 180ms ease-out both;
+  animation: idliBackdropIn 180ms ease-out backwards;
 }
 
 @keyframes idliShimmer {

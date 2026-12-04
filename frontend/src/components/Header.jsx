@@ -326,7 +326,7 @@ export function Header({
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-medium bg-[#FDF4FB] hover:bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] transition-colors"
                   >
                     <Pencil className="w-3.5 h-3.5" />
-                    <span>Edit Profile &amp; Photo</span>
+                    <span>Profile Settings</span>
                   </button>
                 </div>
               )}
