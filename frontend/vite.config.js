@@ -12,6 +12,22 @@ export default defineConfig({
       output: {
         entryFileNames: 'console.js',
         chunkFileNames: 'console-[name]-[hash].js',
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('fflate')) return undefined;
+            return 'vendor';
+          }
+          if (
+            id.includes('/src/api.js') ||
+            id.includes('/src/components/Pagination.jsx') ||
+            id.includes('/src/components/DeployMatrixPanel.jsx') ||
+            id.includes('/src/components/DeploymentCard.jsx') ||
+            id.includes('/src/components/DotMatrixChart.jsx') ||
+            id.includes('/src/components/Logo.jsx')
+          ) {
+            return 'shared';
+          }
+        },
         assetFileNames: (assetInfo) => {
           if (assetInfo.name && assetInfo.name.endsWith('.css')) {
             return 'console.css';
