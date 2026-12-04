@@ -1,7 +1,10 @@
+import base64
 import json
 import os
+import re
 import subprocess
 import tempfile
+import time
 import urllib.request
 from datetime import timedelta
 import frappe
@@ -482,7 +485,18 @@ def _user_profile(user: str) -> dict:
     doc = frappe.db.get_value(
         "User",
         user,
-        ["name", "email", "full_name", "user_type", "enabled"],
+        [
+            "name",
+            "email",
+            "full_name",
+            "user_type",
+            "enabled",
+            "user_image",
+            "phone",
+            "mobile_no",
+            "location",
+            "bio",
+        ],
         as_dict=True,
     ) or {"name": user, "email": user, "full_name": user}
     email = (doc.get("email") or user).strip().lower()
@@ -494,6 +508,10 @@ def _user_profile(user: str) -> dict:
         "userId": tenant_user_id(email),
         "role": role,
         "isAdmin": role == "admin",
+        "userImage": (doc.get("user_image") or "").strip(),
+        "phone": (doc.get("mobile_no") or doc.get("phone") or "").strip(),
+        "location": (doc.get("location") or "").strip(),
+        "bio": (doc.get("bio") or "").strip(),
     }
 
 
@@ -800,7 +818,19 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
     users = frappe.get_all(
         "User",
         filters={"name": ["not in", ["Guest"]]},
-        fields=["name", "email", "full_name", "user_type", "enabled", "creation"],
+        fields=[
+            "name",
+            "email",
+            "full_name",
+            "user_type",
+            "enabled",
+            "creation",
+            "user_image",
+            "phone",
+            "mobile_no",
+            "location",
+            "bio",
+        ],
     )
     active_sess_rows = frappe.get_all(
         "CLI-User Session",
@@ -825,6 +855,10 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
             "role": _user_role(u["name"]),
             "enabled": bool(u.get("enabled")),
             "creation": str(u.get("creation") or ""),
+            "userImage": (u.get("user_image") or "").strip(),
+            "phone": (u.get("mobile_no") or u.get("phone") or "").strip(),
+            "location": (u.get("location") or "").strip(),
+            "bio": (u.get("bio") or "").strip(),
             "activeSessions": sess_counts.get(key, 0) + (sess_counts.get(em, 0) if em != key else 0),
             "namespaces": [],
             "activeApps": 0,
@@ -870,6 +904,10 @@ def _build_workspaces_list(viewer_prof: dict, all_namespaces: list[dict], latest
                 "role": "user",
                 "enabled": True,
                 "creation": "",
+                "userImage": "",
+                "phone": "",
+                "location": "",
+                "bio": "",
                 "activeSessions": 0,
                 "namespaces": [],
                 "activeApps": 0,
@@ -1669,6 +1707,150 @@ def admin_update_user(user_email=None, full_name=None, enabled=None, role=None, 
         "fullName": doc.full_name,
         "enabled": bool(doc.enabled),
         "role": _user_role(target),
+    }
+
+
+_AVATAR_MIME = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+
+
+def _avatar_dir() -> str:
+    path = frappe.get_site_path("private", "files", "idli_avatars")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _safe_avatar_uid(uid: str) -> str:
+    return re.sub(r"[^a-z0-9_-]", "", str(uid or "").strip().lower())
+
+
+def _delete_user_avatar_files(avatar_dir: str, uid: str) -> None:
+    safe_uid = _safe_avatar_uid(uid)
+    if not safe_uid:
+        return
+    for ext in _AVATAR_MIME:
+        candidate = os.path.join(avatar_dir, f"{safe_uid}.{ext}")
+        if os.path.isfile(candidate):
+            try:
+                os.remove(candidate)
+            except OSError:
+                pass
+
+
+@frappe.whitelist(allow_guest=True)
+def user_avatar(uid=None):
+    """Serve stored user avatar image inline for authenticated portal users."""
+    _resolve_portal_user(required=True)
+    safe_uid = _safe_avatar_uid(uid)
+    if not safe_uid:
+        frappe.throw(_("Avatar not found"), frappe.DoesNotExistError)
+
+    avatar_dir = _avatar_dir()
+    for ext, mime in _AVATAR_MIME.items():
+        fpath = os.path.join(avatar_dir, f"{safe_uid}.{ext}")
+        if os.path.isfile(fpath):
+            with open(fpath, "rb") as fh:
+                content = fh.read()
+            frappe.response["type"] = "download"
+            frappe.response.filename = f"{safe_uid}.{ext}"
+            frappe.response.filecontent = content
+            frappe.response.content_type = mime
+            frappe.response.display_content_as = "inline"
+            return
+
+    frappe.throw(_("Avatar not found"), frappe.DoesNotExistError)
+
+
+@frappe.whitelist(allow_guest=True)
+def update_my_profile(
+    full_name=None,
+    phone=None,
+    location=None,
+    bio=None,
+    avatar_base64=None,
+    remove_avatar=0,
+    new_password=None,
+):
+    """Update the signed-in user's own profile details, password, and avatar photo."""
+    viewer = _resolve_portal_user(required=True)
+    if not viewer or viewer == "Guest":
+        frappe.throw(_("Authentication required"), frappe.AuthenticationError)
+
+    doc = frappe.get_doc("User", viewer)
+    email = (doc.email or doc.name).strip().lower()
+    uid = _safe_avatar_uid(tenant_user_id(email))
+
+    if full_name is not None:
+        cleaned_name = str(full_name).strip()[:140]
+        if not cleaned_name:
+            frappe.throw(_("Full name cannot be empty"), frappe.ValidationError)
+        parts = cleaned_name.split(" ", 1)
+        doc.first_name = parts[0]
+        doc.last_name = parts[1] if len(parts) > 1 else ""
+
+    if phone is not None:
+        cleaned_phone = str(phone).strip()[:40]
+        doc.mobile_no = cleaned_phone
+        doc.phone = cleaned_phone
+
+    if location is not None:
+        doc.location = str(location).strip()[:120]
+
+    if bio is not None:
+        doc.bio = str(bio).strip()[:500]
+
+    avatar_dir = _avatar_dir()
+    if _to_bool(remove_avatar, False):
+        _delete_user_avatar_files(avatar_dir, uid)
+        doc.user_image = ""
+    elif avatar_base64 is not None and str(avatar_base64).strip():
+        raw = str(avatar_base64).strip()
+        m = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", raw, re.IGNORECASE | re.DOTALL)
+        if not m:
+            frappe.throw(_("Profile image must be a valid PNG, JPG, or WebP upload"), frappe.ValidationError)
+        fmt = m.group(1).lower()
+        ext = "jpg" if fmt == "jpeg" else fmt
+        try:
+            img_bytes = base64.b64decode(re.sub(r"\s+", "", m.group(2)), validate=True)
+        except Exception:
+            frappe.throw(_("Invalid base64 image payload"), frappe.ValidationError)
+
+        if len(img_bytes) > 2 * 1024 * 1024:
+            frappe.throw(_("Profile image must be 2 MB or smaller"), frappe.ValidationError)
+
+        valid_magic = (
+            (ext == "png" and img_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (ext == "jpg" and img_bytes.startswith(b"\xff\xd8\xff"))
+            or (ext == "webp" and len(img_bytes) >= 12 and img_bytes[:4] == b"RIFF" and img_bytes[8:12] == b"WEBP")
+        )
+        if not valid_magic:
+            frappe.throw(_("Uploaded file does not match PNG, JPG, or WebP format"), frappe.ValidationError)
+
+        _delete_user_avatar_files(avatar_dir, uid)
+        out_path = os.path.join(avatar_dir, f"{uid}.{ext}")
+        with open(out_path, "wb") as fh:
+            fh.write(img_bytes)
+        doc.user_image = f"/api/method/idli_cli.api.portal.user_avatar?uid={uid}&v={int(time.time())}"
+
+    doc.save(ignore_permissions=True)
+
+    if new_password is not None and str(new_password).strip():
+        pwd = str(new_password)
+        if len(pwd) < 6:
+            frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
+        from frappe.utils.password import update_password
+        update_password(viewer, pwd)
+
+    _audit(viewer, "status", "", "Success", f"User {viewer} updated profile details")
+    frappe.db.commit()
+
+    return {
+        "status": "success",
+        "viewer": _user_profile(viewer),
     }
 
 

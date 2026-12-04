@@ -478,8 +478,6 @@ export function OverviewView({
                 totalItems={lbPagination.totalItems}
                 pageSize={lbPagination.pageSize}
                 onPageChange={lbPagination.setPage}
-                onPageSizeChange={lbPagination.setPageSize}
-                pageSizeOptions={[5, 10, 20]}
               />
             </div>
           )}

@@ -223,6 +223,13 @@ export async function adminUpdateDefaultQuota(payload) {
   });
 }
 
+export async function updateMyProfile(payload) {
+  return callPortal('update_my_profile', {
+    httpMethod: 'POST',
+    body: payload,
+  });
+}
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',

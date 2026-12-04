@@ -40,6 +40,7 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
+  const [profileEditTrigger, setProfileEditTrigger] = useState(0);
 
   const selectTab = (tabId) => {
     setActiveTab(tabId);
@@ -212,20 +213,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FAF9FC] flex text-slate-900">
-      {/* Desktop Left Sidebar */}
-      <div className="hidden md:flex">
+      {/* Desktop Left Sidebar (sticky to viewport across all pages) */}
+      <div className="hidden md:flex sticky top-0 h-screen shrink-0 z-20">
         <Sidebar
           activeTab={activeTab}
           onSelectTab={selectTab}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           isAdmin={isAdmin}
-          counts={{
-            deployments: deployments.length,
-            workspaces: workspaces.length,
-            users: users.length,
-            sessions: sessions.filter((s) => s.status === 'Active').length,
-          }}
           onLogout={handleLogout}
         />
       </div>
@@ -240,12 +235,6 @@ export default function App() {
               collapsed={false}
               onToggleCollapse={() => {}}
               isAdmin={isAdmin}
-              counts={{
-                deployments: deployments.length,
-                workspaces: workspaces.length,
-                users: users.length,
-                sessions: sessions.filter((s) => s.status === 'Active').length,
-              }}
               onLogout={handleLogout}
             />
           </div>
@@ -269,6 +258,7 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col bg-[#FAF9FC]">
         <Header
           viewer={viewer}
+          workspaces={workspaces}
           alerts={alerts}
           deployments={deployments}
           auditLogs={auditLogs}
@@ -278,6 +268,10 @@ export default function App() {
           onInspectDeployment={(dep, tabName) => {
             setSelectedDeployment(dep);
             setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+          }}
+          onEditProfile={() => {
+            selectTab('workspaces');
+            setProfileEditTrigger((n) => n + 1);
           }}
           onLogout={handleLogout}
           onToggleMobileMenu={() => setMobileMenuOpen(true)}
@@ -455,8 +449,6 @@ export default function App() {
                         totalItems={deploymentsPagination.totalItems}
                         pageSize={deploymentsPagination.pageSize}
                         onPageChange={deploymentsPagination.setPage}
-                        onPageSizeChange={deploymentsPagination.setPageSize}
-                        pageSizeOptions={[6, 9, 15]}
                       />
                     )}
                   </div>
@@ -481,6 +473,8 @@ export default function App() {
                 onMutated={() => loadBootstrap()}
                 onOpenUsersQuotas={() => selectTab('users')}
                 onSelectOwnWorkspace={!isAdmin ? () => selectTab('deployments') : undefined}
+                openProfileSignal={profileEditTrigger}
+                onConsumedProfileSignal={() => setProfileEditTrigger(0)}
               />
             )}
 

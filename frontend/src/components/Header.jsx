@@ -1,63 +1,83 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
   Bell,
   CheckCheck,
-  Globe,
+  CheckCircle2,
+  ChevronDown,
+  LogOut,
+  MapPin,
   Menu,
+  Pencil,
   RefreshCw,
-  ShieldCheck,
-  User,
+  Shield,
+  Terminal,
+  User as UserIcon,
 } from 'lucide-react';
-import { formatRelativeTime, getStatusStyle } from '../api.js';
 
-function readAckSet(storageKey) {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed : []);
-  } catch {
-    return new Set();
+function UserAvatar({ userImage, initials, sizeClass = 'w-8 h-8', textClass = 'text-[11.5px]' }) {
+  if (userImage) {
+    return (
+      <img
+        src={userImage}
+        alt="Profile"
+        className={`${sizeClass} rounded-full object-cover border border-[#EBC1E0] shrink-0 bg-white`}
+      />
+    );
   }
-}
-
-function writeAckSet(storageKey, setObj) {
-  try {
-    const arr = Array.from(setObj).slice(-120);
-    window.localStorage.setItem(storageKey, JSON.stringify(arr));
-  } catch {
-    // ignore storage quota errors
-  }
+  return (
+    <span
+      className={`${sizeClass} rounded-full bg-gradient-to-br from-[#F9DDF1] to-[#F3C1E5] border border-[#EBC1E0] text-[#B52291] font-semibold ${textClass} flex items-center justify-center shrink-0`}
+    >
+      {initials}
+    </span>
+  );
 }
 
 export function Header({
   viewer,
+  workspaces = [],
   alerts = [],
   deployments = [],
   auditLogs = [],
   nodes = [],
-  refreshing = false,
+  refreshing,
   onRefresh,
   onInspectDeployment,
+  onEditProfile,
   onLogout,
   onToggleMobileMenu,
 }) {
+  const [wsOpen, setWsOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
 
+  const storageKey = `idli_read_notif_${viewer?.userId || viewer?.email || 'default'}`;
+  const [readIds, setReadIds] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      return saved ? new Set(JSON.parse(saved)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      setReadIds(saved ? new Set(JSON.parse(saved)) : new Set());
+    } catch {
+      setReadIds(new Set());
+    }
+  }, [storageKey]);
+
+  const wsRef = useRef(null);
   const bellRef = useRef(null);
   const userRef = useRef(null);
 
-  const storageKey = `idli_read_notif_${String(viewer?.email || viewer?.user || 'user').toLowerCase()}`;
-  const [readIds, setReadIds] = useState(() => readAckSet(storageKey));
-
-  useEffect(() => {
-    setReadIds(readAckSet(storageKey));
-  }, [storageKey]);
-
   useEffect(() => {
     const onDocClick = (e) => {
+      if (wsRef.current && !wsRef.current.contains(e.target)) setWsOpen(false);
       if (bellRef.current && !bellRef.current.contains(e.target)) setBellOpen(false);
       if (userRef.current && !userRef.current.contains(e.target)) setUserOpen(false);
     };
@@ -65,80 +85,124 @@ export function Header({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  const isAdmin = Boolean(viewer?.isAdmin);
+  const isAdmin = !!viewer?.isAdmin;
+
+  const ownWorkspace = useMemo(() => {
+    const em = (viewer?.email || '').toLowerCase();
+    const usr = (viewer?.user || '').toLowerCase();
+    return (
+      workspaces.find(
+        (w) =>
+          (w.email && w.email.toLowerCase() === em) ||
+          (w.user && w.user.toLowerCase() === usr),
+      ) || null
+    );
+  }, [workspaces, viewer]);
+
+  const initials = useMemo(() => {
+    const src = (viewer?.fullName || viewer?.email || 'U').trim();
+    const parts = src.split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return src.slice(0, 2).toUpperCase();
+  }, [viewer]);
+
   const readyNodes = nodes.filter((n) => n.ready).length;
-  const totalNodes = nodes.length;
-  const isLocalHost =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'frappe.localhost' || window.location.hostname === 'localhost');
+  const nodeTotal = nodes.length;
 
-  const recentAudit = useMemo(() => auditLogs.slice(0, 6), [auditLogs]);
-
-  const notificationIds = useMemo(() => {
-    const ids = [];
-    for (const al of alerts) {
-      ids.push(`alert:${al.namespace}:${al.reason}:${al.restarts || 0}`);
-    }
-    for (const log of recentAudit) {
-      ids.push(`log:${log.name}`);
-    }
-    return ids;
-  }, [alerts, recentAudit]);
-
-  const unreadIds = useMemo(
-    () => notificationIds.filter((id) => !readIds.has(id)),
-    [notificationIds, readIds]
+  const failedDeps = useMemo(
+    () => deployments.filter((d) => String(d.status).toLowerCase() === 'failed'),
+    [deployments],
   );
-  const hasUnread = unreadIds.length > 0;
+
+  // Build notification items with deterministic IDs, and filter out all read/cleared items
+  const allAlerts = useMemo(
+    () =>
+      alerts.slice(0, 8).map((a, idx) => ({
+        ...a,
+        notifId: `alert:${a.podName || a.name || idx}:${a.reason || a.status || 'warn'}:${a.restarts || 0}`,
+      })),
+    [alerts],
+  );
+
+  const allFailed = useMemo(
+    () =>
+      failedDeps.slice(0, 5).map((d) => ({
+        ...d,
+        notifId: `fail:${d.appName}:${d.updatedAt || d.status}`,
+      })),
+    [failedDeps],
+  );
+
+  const allAudit = useMemo(
+    () =>
+      auditLogs.slice(0, 6).map((a) => ({
+        ...a,
+        notifId: `audit:${a.name}`,
+      })),
+    [auditLogs],
+  );
+
+  const visibleAlerts = useMemo(
+    () => allAlerts.filter((a) => !readIds.has(a.notifId)),
+    [allAlerts, readIds],
+  );
+  const visibleFailed = useMemo(
+    () => allFailed.filter((d) => !readIds.has(d.notifId)),
+    [allFailed, readIds],
+  );
+  const visibleAudit = useMemo(
+    () => allAudit.filter((a) => !readIds.has(a.notifId)),
+    [allAudit, readIds],
+  );
+
+  const allNotificationIds = useMemo(
+    () => [
+      ...allAlerts.map((a) => a.notifId),
+      ...allFailed.map((d) => d.notifId),
+      ...allAudit.map((a) => a.notifId),
+    ],
+    [allAlerts, allFailed, allAudit],
+  );
+
+  const totalUnreadCount =
+    visibleAlerts.length + visibleFailed.length + visibleAudit.length;
+  const hasUnread = totalUnreadCount > 0;
 
   const markAllRead = () => {
-    const next = new Set(readIds);
-    for (const id of notificationIds) {
-      next.add(id);
-    }
+    const next = new Set([...readIds, ...allNotificationIds]);
     setReadIds(next);
-    writeAckSet(storageKey, next);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...next].slice(-200)));
+    } catch {
+      // ignore storage failure
+    }
   };
 
-  const initials = (viewer?.fullName || viewer?.email || 'U')
-    .split(/\s+/)
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const displayImage = viewer?.userImage || ownWorkspace?.userImage || '';
 
   return (
-    <header className="sticky top-0 z-30 h-[62px] bg-white/90 backdrop-blur-md border-b border-[#ECEEF3] shadow-[0_1px_3px_rgba(15,23,42,0.03)] px-4 md:px-8 flex items-center justify-between gap-4 shrink-0">
+    <header className="h-[60px] bg-white/95 backdrop-blur-md border-b border-[#EBECEF] px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0 sticky top-0 z-30 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+      {/* Left: Mobile Menu + Cluster Status Pill */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           type="button"
           onClick={onToggleMobileMenu}
-          className="md:hidden p-2 rounded-lg idli-btn-subtle"
+          className="md:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
           aria-label="Open menu"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-5 h-5" />
         </button>
 
-        {/* Status pill */}
-        <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-50/90 border border-[#E6E9F0] shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[11.5px] text-slate-600">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isAdmin
-                ? readyNodes > 0
-                  ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]'
-                  : 'bg-slate-300'
-                : 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]'
-            }`}
-          />
-          <span className="font-semibold text-slate-800">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#EAEBEF] shadow-xs">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-100" />
+          <span className="text-[12.5px] font-semibold text-slate-800 whitespace-nowrap">
             {isAdmin ? 'K3s Mesh' : 'Cloud Workspace'}
           </span>
-          <span className="text-slate-300">·</span>
-          <span>
-            {isAdmin
-              ? totalNodes > 0
-                ? `${readyNodes}/${totalNodes} Nodes Ready`
-                : 'Frappe & Teleport M2M'
+          <span className="text-[11.5px] text-slate-500 hidden sm:inline whitespace-nowrap">
+            {isAdmin && nodeTotal > 0
+              ? `${readyNodes}/${nodeTotal} Nodes Ready`
               : 'Isolated & Ready'}
           </span>
         </div>
@@ -146,81 +210,159 @@ export function Header({
         <button
           type="button"
           onClick={onRefresh}
-          title="Refresh workspace state"
-          className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100/80 active:scale-95 transition-all duration-150"
+          disabled={refreshing}
+          title="Refresh telemetry"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-60"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#E040C0]' : ''}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#E040C0]' : ''}`}
+          />
         </button>
       </div>
 
-      {/* Right-aligned scope indicator, notifications, and profile */}
-      <div className="flex items-center gap-2.5 sm:gap-3">
-        {/* Static Role / Workspace Scope Pill (no admin user-workspace switching) */}
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E6E9F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[12.5px] font-medium text-slate-700">
-          {isAdmin ? (
-            <>
-              <Globe className="w-3.5 h-3.5 text-[#D93AB0]" strokeWidth={2} />
-              <span className="hidden xs:inline">Cluster Fleet</span>
-              <span className="xs:hidden">Fleet</span>
-            </>
-          ) : (
-            <>
-              <User className="w-3.5 h-3.5 text-[#5B7CFA]" strokeWidth={2} />
-              <span className="max-w-[140px] truncate">My Workspace</span>
-            </>
+      {/* Right: Own Workspace Popover + Notifications + User Profile */}
+      <div className="flex items-center gap-2.5">
+        {/* Own Workspace Alone Button + Popover */}
+        <div className="relative" ref={wsRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setWsOpen((v) => !v);
+              setBellOpen(false);
+              setUserOpen(false);
+            }}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150"
+          >
+            {displayImage ? (
+              <img
+                src={displayImage}
+                alt="Workspace avatar"
+                className="w-4 h-4 rounded-full object-cover"
+              />
+            ) : (
+              <UserIcon className="w-3.5 h-3.5 text-slate-500" />
+            )}
+            <span className="max-w-[140px] truncate">My Workspace</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                wsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {wsOpen && (
+            <div className="absolute right-0 mt-2 w-[310px] bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-3 px-4 z-50 animate-scale-in">
+              <div className="flex items-center gap-3 pb-3 border-b border-[#F1F2F6]">
+                <UserAvatar
+                  userImage={displayImage}
+                  initials={initials}
+                  sizeClass="w-11 h-11"
+                  textClass="text-[13px]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <div className="text-[13.5px] font-semibold text-slate-900 truncate">
+                      {viewer?.fullName || viewer?.email || 'Workspace User'}
+                    </div>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wide ${
+                        isAdmin
+                          ? 'bg-[#FCE5F4] text-[#C0269B]'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {isAdmin ? 'Admin' : 'Member'}
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] text-slate-500 truncate">
+                    {viewer?.email}
+                  </div>
+                </div>
+              </div>
+
+              <div className="py-3 space-y-2 text-[12px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Workspace</span>
+                  <span className="font-mono text-[11px] font-medium text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
+                    {ownWorkspace?.namespace || `saas-${viewer?.userId || 'personal'}`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Active Workloads</span>
+                  <span className="font-semibold text-slate-900">
+                    {ownWorkspace?.activeApps ?? deployments.length}{' '}
+                    {ownWorkspace?.quota?.maxApps != null
+                      ? `/ ${ownWorkspace.quota.maxApps} slots`
+                      : 'active'}
+                  </span>
+                </div>
+                {viewer?.location && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Location</span>
+                    <span className="inline-flex items-center gap-1 text-slate-700 truncate max-w-[180px]">
+                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate">{viewer.location}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {onEditProfile && (
+                <div className="pt-2 border-t border-[#F1F2F6]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWsOpen(false);
+                      onEditProfile();
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-medium bg-[#FDF4FB] hover:bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Profile &amp; Photo</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Notifications Popover */}
+        {/* Notifications */}
         <div className="relative" ref={bellRef}>
           <button
             type="button"
-            onClick={() => setBellOpen((v) => !v)}
+            onClick={() => {
+              setBellOpen((v) => !v);
+              setWsOpen(false);
+              setUserOpen(false);
+            }}
+            className="relative p-2 rounded-full border border-[#EAECEF] bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs"
             aria-label="Notifications"
-            className={`relative p-2 rounded-xl border transition-all duration-150 ${
-              bellOpen
-                ? 'bg-[#FDF4FB] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_8px_rgba(224,64,192,0.16)]'
-                : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/80'
-            }`}
           >
-            <Bell className="w-[18px] h-[18px]" strokeWidth={1.8} />
+            <Bell className="w-4 h-4" />
             {hasUnread && (
-              <span
-                aria-label={`${unreadIds.length} unread notifications`}
-                className="absolute top-1.5 right-1.5 flex h-2 w-2"
-              >
-                {alerts.some((al) => !readIds.has(`alert:${al.namespace}:${al.reason}:${al.restarts || 0}`)) && (
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#E040C0] opacity-75" />
-                )}
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E040C0] ring-2 ring-white" />
-              </span>
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E040C0] ring-2 ring-white animate-pulse" />
             )}
           </button>
 
           {bellOpen && (
-            <div className="idli-popover idli-popover-in absolute right-0 mt-2.5 w-[350px] sm:w-[380px] bg-white border border-[#E6E9F0] rounded-2xl z-40 overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#F1F3F5] bg-gradient-to-r from-[#FDF4FB]/70 to-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[12.5px] font-semibold text-slate-900">Notifications</span>
-                  {hasUnread ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#FCE5F4] text-[#C0269B] text-[10.5px] font-semibold tabular-nums">
-                      {unreadIds.length} new
+            <div className="absolute right-0 mt-2 w-[345px] bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-2.5 z-50 animate-scale-in">
+              <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[12.5px] font-semibold text-slate-900">
+                    Notifications
+                  </span>
+                  {totalUnreadCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#FCE5F4] text-[#C0269B] text-[10px] font-semibold">
+                      {totalUnreadCount}
                     </span>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">All caught up</span>
                   )}
                 </div>
 
-                {notificationIds.length > 0 && (
+                {hasUnread && (
                   <button
                     type="button"
-                    disabled={!hasUnread}
                     onClick={markAllRead}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-all duration-150 ${
-                      hasUnread
-                        ? 'bg-white border border-[#F3CBE7] text-[#C0269B] hover:bg-[#FCE5F4] shadow-[0_1px_2px_rgba(224,64,192,0.12)]'
-                        : 'text-slate-400 cursor-default'
-                    }`}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#C0269B] hover:bg-[#FDF2FA] transition-colors"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     <span>Read all</span>
@@ -228,166 +370,155 @@ export function Header({
                 )}
               </div>
 
-              <div className="max-h-[400px] overflow-y-auto divide-y divide-[#F3F4F6]">
-                {/* Active Cluster Incidents (moved from sticky Overview banner) */}
-                {alerts.length > 0 && (
-                  <div className="bg-rose-50/35">
-                    <div className="px-4 py-2 text-[10.5px] font-bold uppercase tracking-wider text-rose-700 flex items-center justify-between border-b border-rose-100">
-                      <span className="inline-flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                        <span>Cluster Incidents ({alerts.length})</span>
-                      </span>
-                      <span className="text-[10px] font-medium text-rose-500">Live K3s</span>
+              <div className="max-h-72 overflow-y-auto divide-y divide-[#F6F6F9]">
+                {totalUnreadCount === 0 ? (
+                  <div className="px-4 py-8 text-center">
+                    <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-600 flex items-center justify-center mx-auto mb-2.5">
+                      <CheckCircle2 className="w-4 h-4" />
                     </div>
-                    <div className="divide-y divide-rose-100/80">
-                      {alerts.map((al) => {
-                        const alId = `alert:${al.namespace}:${al.reason}:${al.restarts || 0}`;
-                        const isUnread = !readIds.has(alId);
-                        const targetDep = deployments.find(
-                          (d) => d.name === al.deploymentName || d.cli_namespace === al.namespace
-                        );
-                        return (
-                          <div
-                            key={alId}
-                            className={`px-4 py-3 transition-colors ${
-                              isUnread ? 'bg-rose-50/60' : 'bg-white/80 opacity-85'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {isUnread && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-                                  )}
-                                  <span className="text-[12.5px] font-semibold text-slate-900 truncate">
-                                    {al.appName}
-                                  </span>
-                                  <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
-                                    {al.reason}
-                                  </span>
-                                  {al.restarts > 0 && (
-                                    <span className="text-[10.5px] text-slate-500">
-                                      {al.restarts} restarts
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11.5px] text-slate-600 line-clamp-2 mt-1">
-                                  {al.message}
-                                </p>
-                              </div>
-                              {targetDep && onInspectDeployment && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBellOpen(false);
-                                    onInspectDeployment(targetDep, 'logs');
-                                  }}
-                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-medium shrink-0 shadow-xs transition-colors"
-                                >
-                                  <span>Logs</span>
-                                  <ArrowUpRight className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="text-[12.5px] font-semibold text-slate-800">
+                      All caught up
                     </div>
-                  </div>
-                )}
-
-                {/* Recent Activity */}
-                {recentAudit.length === 0 && alerts.length === 0 ? (
-                  <div className="px-4 py-8 text-center text-[12.5px] text-slate-400">
-                    No notifications or recent activity yet.
+                    <div className="text-[11.5px] text-slate-400 mt-0.5">
+                      No unread alerts or activity events.
+                    </div>
                   </div>
                 ) : (
-                  recentAudit.map((log) => {
-                    const logId = `log:${log.name}`;
-                    const isUnread = !readIds.has(logId);
-                    const st = getStatusStyle(log.status);
-                    return (
+                  <>
+                    {visibleAlerts.map((a) => (
                       <div
-                        key={log.name}
-                        className={`px-4 py-2.5 transition-colors ${
-                          isUnread ? 'bg-[#FDF4FB]/35 hover:bg-[#FDF4FB]/60' : 'hover:bg-slate-50/80'
-                        }`}
+                        key={a.notifId}
+                        className="px-4 py-2.5 flex items-start gap-2.5 bg-rose-50/55"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-slate-800 uppercase">
-                            {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-[#E040C0]" />}
-                            <span>{log.action}</span>
-                          </span>
-                          <span className={`text-[10.5px] px-1.5 py-0.5 rounded border ${st.badge}`}>
-                            {log.status}
-                          </span>
-                        </div>
-                        <p className="text-[11.5px] text-slate-500 line-clamp-2 mt-0.5">
-                          {log.details || log.target_namespace || log.user}
-                        </p>
-                        <div className="text-[10.5px] text-slate-400 mt-1 flex items-center justify-between">
-                          <span className="truncate">{log.user}</span>
-                          <span>{formatRelativeTime(log.timestamp)}</span>
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-semibold text-rose-700 truncate">
+                              {a.name}
+                            </span>
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">
+                              {a.reason || a.status || 'Alert'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                            {a.message || `${a.namespace || 'cluster'} • ${a.restarts || 0} restarts`}
+                          </div>
                         </div>
                       </div>
-                    );
-                  })
+                    ))}
+
+                    {visibleFailed.map((d) => (
+                      <button
+                        key={d.notifId}
+                        type="button"
+                        onClick={() => {
+                          setBellOpen(false);
+                          if (onInspectDeployment) {
+                            onInspectDeployment(d, 'logs');
+                          }
+                        }}
+                        className="w-full text-left px-4 py-2.5 hover:bg-rose-50/70 flex items-start gap-2.5 transition-colors"
+                      >
+                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-semibold text-rose-700 truncate">
+                            {d.appName} deployment failed
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {d.namespace} • Click to inspect logs
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+
+                    {visibleAudit.map((a) => (
+                      <div
+                        key={a.notifId}
+                        className="px-4 py-2.5 flex items-start gap-2.5 hover:bg-slate-50/80 transition-colors"
+                      >
+                        <Terminal className="w-3.5 h-3.5 text-[#E040C0] shrink-0 mt-1" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-medium text-slate-800 truncate">
+                              {String(a.action || '').toUpperCase()} {a.appName || ''}
+                            </span>
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {a.timestampLabel || ''}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {a.details}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </>
                 )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Avatar & Role Popover */}
+        {/* User Avatar + Profile Popover */}
         <div className="relative" ref={userRef}>
           <button
             type="button"
-            onClick={() => setUserOpen((v) => !v)}
-            className="flex items-center gap-2 rounded-full p-0.5 border border-[#E4E7EC] bg-white hover:border-[#E040C0]/60 shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all duration-150"
-            title={`${viewer?.email} (${viewer?.role})`}
+            onClick={() => {
+              setUserOpen((v) => !v);
+              setWsOpen(false);
+              setBellOpen(false);
+            }}
+            className="rounded-full transition-transform duration-150 hover:scale-105 focus:outline-none"
+            title={viewer?.email || 'Account'}
           >
-            <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#FCE5F4] to-[#E040C0]/25 text-[#A81E86] font-bold text-[12px] flex items-center justify-center">
-              {initials}
-            </span>
+            <UserAvatar userImage={displayImage} initials={initials} />
           </button>
 
           {userOpen && (
-            <div className="idli-popover idli-popover-in absolute right-0 mt-2.5 w-64 bg-white border border-[#E6E9F0] rounded-2xl p-3 z-40">
-              <div className="flex items-start gap-2.5 pb-2.5 border-b border-[#F1F3F5]">
-                <span className="w-9 h-9 rounded-full bg-[#FCE5F4] text-[#C0269B] font-bold text-[12.5px] flex items-center justify-center shrink-0 shadow-xs">
-                  {initials}
-                </span>
-                <div className="min-w-0">
+            <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-2.5 z-50 animate-scale-in">
+              <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center gap-3">
+                <UserAvatar
+                  userImage={displayImage}
+                  initials={initials}
+                  sizeClass="w-9 h-9"
+                  textClass="text-[11.5px]"
+                />
+                <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-semibold text-slate-900 truncate">
-                    {viewer?.fullName || viewer?.user}
+                    {viewer?.fullName || viewer?.email}
                   </div>
-                  <div className="text-[11.5px] text-slate-500 truncate">{viewer?.email}</div>
-                  <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[#FCE5F4] text-[#C0269B]">
-                    <ShieldCheck className="w-3 h-3" />
-                    <span>{isAdmin ? 'Cluster Admin (System Manager)' : `Workspace · ${viewer?.userId}`}</span>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {viewer?.email}
+                  </div>
+                  <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium text-[#C0269B]">
+                    <Shield className="w-3 h-3" />
+                    <span>{isAdmin ? 'Cluster Admin' : 'Tenant Workspace'}</span>
                   </div>
                 </div>
               </div>
-              <div className="pt-2 space-y-1">
-                {isAdmin && isLocalHost && (
-                  <a
-                    href="/app"
-                    className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                  >
-                    Open Frappe Desk ↗
-                  </a>
-                )}
+
+              {onEditProfile && (
                 <button
                   type="button"
                   onClick={() => {
                     setUserOpen(false);
-                    onLogout();
+                    onEditProfile();
                   }}
-                  className="block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] text-rose-600 hover:bg-rose-50 font-medium transition-colors"
+                  className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors mt-1"
                 >
-                  Sign Out
+                  <Pencil className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Edit Profile</span>
                 </button>
-              </div>
+              )}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
             </div>
           )}
         </div>

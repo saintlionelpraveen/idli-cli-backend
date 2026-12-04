@@ -129,8 +129,6 @@ export function AuditView({ viewer, auditLogs = [] }) {
           totalItems={pagination.totalItems}
           pageSize={pagination.pageSize}
           onPageChange={pagination.setPage}
-          onPageSizeChange={pagination.setPageSize}
-          pageSizeOptions={[8, 15, 30]}
         />
       </div>
     </div>
@@ -301,8 +299,6 @@ export function SessionsView({ viewer, sessions = [], onRefresh }) {
           totalItems={pagination.totalItems}
           pageSize={pagination.pageSize}
           onPageChange={pagination.setPage}
-          onPageSizeChange={pagination.setPageSize}
-          pageSizeOptions={[8, 15, 30]}
         />
       </div>
     </div>

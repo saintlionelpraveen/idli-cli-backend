@@ -680,30 +680,38 @@ export function UsersQuotasView({
                   const toggleBusy = busyKey === `toggle:${u.user}`;
 
                   return (
-                    <tr key={u.user} className="hover:bg-[#FDF4FB]/35 transition-colors">
+                    <tr key={u.user} className="hover:bg-[#FDF4FB]/40 transition-colors">
                       {/* User Info */}
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                              u.role === 'admin'
-                                ? 'bg-[#FCE5F4] text-[#C0269B]'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {u.role === 'admin' ? (
-                              <Shield className="w-4 h-4" />
-                            ) : (
-                              <User className="w-4 h-4" />
-                            )}
-                          </div>
+                      <td className="px-4 py-3 align-middle">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {u.userImage ? (
+                            <img
+                              src={u.userImage}
+                              alt={u.fullName || u.email}
+                              className="w-9 h-9 rounded-xl object-cover border border-[#EBC1E0] shrink-0 bg-white shadow-2xs"
+                            />
+                          ) : (
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                                u.role === 'admin'
+                                  ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
+                                  : 'bg-slate-100 border-slate-200/80 text-slate-600'
+                              }`}
+                            >
+                              {u.role === 'admin' ? (
+                                <Shield className="w-4 h-4" />
+                              ) : (
+                                <User className="w-4 h-4" />
+                              )}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-slate-900 truncate">
+                              <span className="font-semibold text-slate-900 truncate max-w-[180px]">
                                 {u.fullName || u.email}
                               </span>
                               <span
-                                className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded border ${
+                                className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded border shrink-0 ${
                                   u.role === 'admin'
                                     ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
                                     : 'bg-slate-50 border-slate-200 text-slate-600'
@@ -712,27 +720,27 @@ export function UsersQuotasView({
                                 {u.role === 'admin' ? 'Admin' : 'User'}
                               </span>
                               {!u.enabled && (
-                                <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700">
+                                <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 shrink-0">
                                   Disabled
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11.5px] text-slate-500 truncate mt-0.5">
-                              {u.email} · <span className="font-mono text-slate-400">{u.userId}</span>
+                            <div className="text-[11.5px] text-slate-500 truncate max-w-[250px] mt-0.5">
+                              {u.email} &middot; <span className="font-mono text-slate-400">{u.userId}</span>
                             </div>
                           </div>
                         </div>
                       </td>
 
                       {/* App Quota Controls */}
-                      <td className="px-4 py-3 min-w-[230px]">
+                      <td className="px-4 py-3 align-middle min-w-[230px]">
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             disabled={stepBusy || maxApps <= 0}
                             onClick={() => handleQuickStep(u, -1)}
                             title="Remove 1 app quota slot"
-                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 flex items-center justify-center text-slate-600 disabled:opacity-40 transition-colors"
+                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40 flex items-center justify-center text-slate-600 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
@@ -770,7 +778,7 @@ export function UsersQuotasView({
                             disabled={stepBusy || maxApps >= 100}
                             onClick={() => handleQuickStep(u, 1)}
                             title="Add 1 app quota slot"
-                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 flex items-center justify-center text-slate-600 disabled:opacity-40 transition-colors"
+                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/40 flex items-center justify-center text-slate-600 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -778,35 +786,35 @@ export function UsersQuotasView({
                       </td>
 
                       {/* Compute Limits */}
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 align-middle min-w-[190px]">
                         <div className="flex flex-wrap gap-1.5 text-[11px]">
-                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono">
+                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono whitespace-nowrap">
                             CPU: {u.maxCpuM > 0 ? `${u.maxCpuM}m` : 'Auto'}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono">
+                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono whitespace-nowrap">
                             RAM: {u.maxMemMi > 0 ? `${u.maxMemMi}Mi` : 'Auto'}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono">
+                          <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono whitespace-nowrap">
                             Disk: {u.maxStorageGi > 0 ? `${u.maxStorageGi}Gi` : 'Auto'}
                           </span>
                           {u.maxReplicas > 0 && (
-                            <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono">
+                            <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] text-slate-700 font-mono whitespace-nowrap">
                               MaxRep: {u.maxReplicas}
                             </span>
                           )}
                         </div>
                         {(u.cpuUsedM > 0 || u.memUsedMi > 0) && (
-                          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1 whitespace-nowrap">
                             <Cpu className="w-3 h-3" />
                             <span>
-                              Live: {u.memUsedMi || 0} MiB · {u.cpuUsedM || 0}m
+                              Live: {u.memUsedMi || 0} MiB &middot; {u.cpuUsedM || 0}m
                             </span>
                           </div>
                         )}
                       </td>
 
                       {/* Activity */}
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 align-middle min-w-[130px] whitespace-nowrap">
                         <div className="text-slate-800 font-medium">
                           {u.deployedApps || 0} live{' '}
                           <span className="text-slate-400 font-normal">
@@ -820,7 +828,7 @@ export function UsersQuotasView({
                       </td>
 
                       {/* Actions */}
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 align-middle min-w-[180px] whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
@@ -884,8 +892,6 @@ export function UsersQuotasView({
           totalItems={usersPagination.totalItems}
           pageSize={usersPagination.pageSize}
           onPageChange={usersPagination.setPage}
-          onPageSizeChange={usersPagination.setPageSize}
-          pageSizeOptions={[6, 10, 20]}
         />
       </div>
 
