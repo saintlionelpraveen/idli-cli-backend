@@ -80,7 +80,7 @@ export function Sidebar({
   return (
     <aside
       aria-label="Sidebar"
-      className={`h-full relative flex flex-col shrink-0 bg-[#FDF4FB] border-r border-[#F2E2EE] select-none transition-all duration-200 ${
+      className={`h-full relative flex flex-col shrink-0 bg-[#FDF4FB]/92 backdrop-blur-[2px] border-r border-[#F2E2EE] select-none transition-all duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[228px]'
       }`}
     >

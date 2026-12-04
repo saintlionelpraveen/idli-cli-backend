@@ -1,12 +1,14 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, FolderUp, Search, X } from 'lucide-react';
 import { fetchBootstrap, getSession, logout } from './api.js';
 import { DeployMatrixPanel } from './components/DeployMatrixPanel.jsx';
 import { DeploymentCard } from './components/DeploymentCard.jsx';
 import { Header } from './components/Header.jsx';
+import { LoadingMascot } from './components/LoadingMascot.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { Pagination, usePagination } from './components/Pagination.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
+import { SiteBackground } from './components/SiteBackground.jsx';
 
 const OverviewView = lazy(() =>
   import('./components/OverviewView.jsx').then((m) => ({ default: m.OverviewView })),
@@ -61,10 +63,27 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
+  const [tabSwitching, setTabSwitching] = useState(false);
+  const switchTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+  }, []);
+
+  const triggerTabLoading = () => {
+    if (switchTimerRef.current) clearTimeout(switchTimerRef.current);
+    setTabSwitching(true);
+    switchTimerRef.current = setTimeout(() => {
+      setTabSwitching(false);
+    }, 280);
+  };
 
   const selectTab = (tabId) => {
-    setActiveTab(tabId);
     setMobileMenuOpen(false);
+    if (tabId !== activeTab) {
+      triggerTabLoading();
+      setActiveTab(tabId);
+    }
     try {
       window.location.hash = `#${tabId}`;
     } catch {
@@ -73,7 +92,13 @@ export default function App() {
   };
 
   useEffect(() => {
-    const onHashChange = () => setActiveTab(readTabFromHash());
+    const onHashChange = () => {
+      const next = readTabFromHash();
+      setActiveTab((prev) => {
+        if (prev !== next) triggerTabLoading();
+        return next;
+      });
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -216,114 +241,115 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#FAF9FC] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-[#FCE5F4] border-t-[#E040C0] animate-spin" />
-          <span className="text-[13px] text-slate-500">Connecting to Frappe backend...</span>
-        </div>
-      </div>
+      <>
+        <SiteBackground />
+        <LoadingMascot fullScreen label="Loading..." />
+      </>
     );
   }
 
   if (!session?.authenticated) {
-    return <LoginView onAuthenticated={handleAuthenticated} />;
+    return (
+      <>
+        <SiteBackground />
+        <LoginView onAuthenticated={handleAuthenticated} />
+      </>
+    );
   }
 
   const selectedQuota = selectedDeployment ? getQuotaForDeployment(selectedDeployment) : fallbackQuota;
 
   return (
-    <div className="min-h-screen bg-[#FAF9FC] flex text-slate-900">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 px-3.5 py-2 rounded-xl bg-white border border-[#E040C0] text-[#C0269B] text-[13px] font-semibold shadow-lg"
-      >
-        Skip to main content
-      </a>
-      {/* Desktop Left Sidebar (sticky to viewport across all pages) */}
-      <div className="hidden md:flex sticky top-0 h-screen shrink-0 z-20">
-        <Sidebar
-          activeTab={activeTab}
-          onSelectTab={selectTab}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          isAdmin={isAdmin}
-          onLogout={handleLogout}
-        />
-      </div>
-
-      {/* Mobile Drawer Sidebar */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="relative z-10 flex idli-drawer-slide">
-            <Sidebar
-              activeTab={activeTab}
-              onSelectTab={selectTab}
-              collapsed={false}
-              onToggleCollapse={() => {}}
-              isAdmin={isAdmin}
-              onLogout={handleLogout}
-            />
-          </div>
-          <div
-            className="idli-backdrop-in flex-1 bg-slate-950/35 backdrop-blur-[1px] relative"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="absolute top-4 right-4 p-2 rounded-xl bg-white text-slate-700 shadow-lg"
-              aria-label="Close navigation"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#FAF9FC]">
-        <Header
-          viewer={viewer}
-          workspaces={workspaces}
-          alerts={alerts}
-          deployments={deployments}
-          auditLogs={auditLogs}
-          nodes={nodes}
-          refreshing={dataLoading}
-          onRefresh={() => loadBootstrap()}
-          onInspectDeployment={(dep, tabName) => {
-            setSelectedDeployment(dep);
-            setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
-          }}
-          onEditProfile={() => selectTab('settings')}
-          onLogout={handleLogout}
-          onToggleMobileMenu={() => setMobileMenuOpen(true)}
-        />
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto focus:outline-none"
+    <>
+      <SiteBackground />
+      <div className="min-h-screen flex text-slate-900 relative z-10">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 px-3.5 py-2 rounded-xl bg-white border border-[#E040C0] text-[#C0269B] text-[13px] font-semibold shadow-lg"
         >
-          {dataError && (
-            <div
-              role="alert"
-              className="idli-fade-up mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] shadow-xs"
-            >
-              {dataError}
-            </div>
-          )}
+          Skip to main content
+        </a>
+        {/* Desktop Left Sidebar (sticky to viewport across all pages) */}
+        <div className="hidden md:flex sticky top-0 h-screen shrink-0 z-20">
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={selectTab}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+            isAdmin={isAdmin}
+            onLogout={handleLogout}
+          />
+        </div>
 
-          <div key={activeTab} className="idli-fade-up">
-            <Suspense
-              fallback={
-                <div className="idli-card p-10 flex items-center justify-center gap-3 text-[13px] text-slate-600">
-                  <div className="w-5 h-5 rounded-full border-2 border-[#FCE5F4] border-t-[#E040C0] animate-spin" />
-                  <span>Loading view...</span>
-                </div>
-              }
+        {/* Mobile Drawer Sidebar */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 md:hidden flex">
+            <div className="relative z-10 flex idli-drawer-slide">
+              <Sidebar
+                activeTab={activeTab}
+                onSelectTab={selectTab}
+                collapsed={false}
+                onToggleCollapse={() => {}}
+                isAdmin={isAdmin}
+                onLogout={handleLogout}
+              />
+            </div>
+            <div
+              className="idli-backdrop-in flex-1 bg-slate-950/35 backdrop-blur-[1px] relative"
+              onClick={() => setMobileMenuOpen(false)}
             >
-              {activeTab === 'overview' && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="absolute top-4 right-4 p-2 rounded-xl bg-white text-slate-700 shadow-lg"
+                aria-label="Close navigation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Main Content Shell */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          <Header
+            viewer={viewer}
+            workspaces={workspaces}
+            alerts={alerts}
+            deployments={deployments}
+            auditLogs={auditLogs}
+            nodes={nodes}
+            refreshing={dataLoading}
+            onRefresh={() => loadBootstrap()}
+            onInspectDeployment={(dep, tabName) => {
+              setSelectedDeployment(dep);
+              setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+            }}
+            onEditProfile={() => selectTab('settings')}
+            onLogout={handleLogout}
+            onToggleMobileMenu={() => setMobileMenuOpen(true)}
+          />
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto focus:outline-none"
+          >
+            {dataError && (
+              <div
+                role="alert"
+                className="idli-fade-up mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] shadow-xs"
+              >
+                {dataError}
+              </div>
+            )}
+
+            {tabSwitching ? (
+              <LoadingMascot label="Loading..." />
+            ) : (
+              <div key={activeTab} className="idli-fade-up">
+                <Suspense fallback={<LoadingMascot label="Loading..." />}>
+                  {activeTab === 'overview' && (
               <OverviewView
                 viewer={viewer}
                 workspaces={workspaces}
@@ -547,23 +573,25 @@ export default function App() {
                 onLogout={handleLogout}
               />
             )}
-            </Suspense>
-          </div>
-        </main>
-      </div>
+                  </Suspense>
+                </div>
+              )}
+          </main>
+        </div>
 
-      {/* Live Inspection & Lifecycle Drawer */}
-      <Suspense fallback={null}>
-        <DeploymentDrawer
-          deployment={selectedDeployment}
-          initialTab={drawerTab}
-          isAdmin={isAdmin}
-          quotaLeft={selectedQuota.quotaLeft}
-          maxApps={selectedQuota.maxApps}
-          onClose={() => setSelectedDeployment(null)}
-          onMutated={() => loadBootstrap()}
-        />
-      </Suspense>
-    </div>
+        {/* Live Inspection & Lifecycle Drawer */}
+        <Suspense fallback={null}>
+          <DeploymentDrawer
+            deployment={selectedDeployment}
+            initialTab={drawerTab}
+            isAdmin={isAdmin}
+            quotaLeft={selectedQuota.quotaLeft}
+            maxApps={selectedQuota.maxApps}
+            onClose={() => setSelectedDeployment(null)}
+            onMutated={() => loadBootstrap()}
+          />
+        </Suspense>
+      </div>
+    </>
   );
 }

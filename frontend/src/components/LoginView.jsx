@@ -29,7 +29,7 @@ export function LoginView({ onAuthenticated }) {
   };
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-[#FDF4FB] via-[#FAF9FC] to-[#F4F6FB] flex items-center justify-center p-4">
+    <main className="min-h-screen relative z-10 bg-gradient-to-br from-[#FDF4FB]/70 via-[#FAF9FC]/45 to-[#F4F6FB]/70 flex items-center justify-center p-4">
       <div className="idli-modal-in w-full max-w-[420px] bg-white border border-[#EDE2EC] rounded-2xl shadow-[0_12px_40px_-8px_rgba(224,64,192,0.14),0_4px_12px_rgba(15,23,42,0.06)] overflow-hidden">
         <div className="px-7 pt-7 pb-5 border-b border-[#F5EEF3] bg-[#FDF4FB]/60">
           <IdliLogo size="lg" />

@@ -24,6 +24,7 @@ import {
   getStatusStyle,
   runDeploymentAction,
 } from '../api.js';
+import { LoadingMascot } from './LoadingMascot.jsx';
 import { Pagination, usePagination } from './Pagination.jsx';
 
 function UsageBar({ label, valueLabel, pct }) {
@@ -463,9 +464,7 @@ export function DeploymentDrawer({
               </div>
 
               {loading && pods.length === 0 ? (
-                <div className="py-10 text-center text-[13px] text-slate-500">
-                  Minting short-lived Teleport kubeconfig and querying pods...
-                </div>
+                <LoadingMascot compact label="Querying live pods & metrics..." />
               ) : pods.length === 0 ? (
                 <div className="py-10 text-center rounded-xl border border-dashed border-[#E5E7EB] text-[13px] text-slate-500">
                   No running pods found in {deployment.cli_namespace}.
@@ -577,11 +576,13 @@ export function DeploymentDrawer({
                   </button>
                 </div>
               </div>
-              <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11.5px] leading-relaxed overflow-x-auto max-h-[520px] whitespace-pre-wrap">
-                {loading && !logsText
-                  ? 'Fetching live container logs via Teleport M2M...'
-                  : logsText || 'No container logs returned yet.'}
-              </pre>
+              {loading && !logsText ? (
+                <LoadingMascot compact label="Fetching live container logs..." />
+              ) : (
+                <pre className="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-[11.5px] leading-relaxed overflow-x-auto max-h-[520px] whitespace-pre-wrap">
+                  {logsText || 'No container logs returned yet.'}
+                </pre>
+              )}
             </div>
           )}
 
