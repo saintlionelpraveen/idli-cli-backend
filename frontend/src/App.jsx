@@ -1,20 +1,40 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, FolderUp, Search, X } from 'lucide-react';
 import { fetchBootstrap, getSession, logout } from './api.js';
-import { AuditView, SessionsView } from './components/AuditSessionsView.jsx';
-import { CliSetupView } from './components/CliSetupView.jsx';
-import { DeployView } from './components/DeployView.jsx';
 import { DeployMatrixPanel } from './components/DeployMatrixPanel.jsx';
 import { DeploymentCard } from './components/DeploymentCard.jsx';
-import { DeploymentDrawer } from './components/DeploymentDrawer.jsx';
 import { Header } from './components/Header.jsx';
 import { LoginView } from './components/LoginView.jsx';
-import { OverviewView } from './components/OverviewView.jsx';
 import { Pagination, usePagination } from './components/Pagination.jsx';
-import { SettingsView } from './components/SettingsView.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
-import { UsersQuotasView } from './components/UsersQuotasView.jsx';
-import { WorkspacesView } from './components/WorkspacesView.jsx';
+
+const OverviewView = lazy(() =>
+  import('./components/OverviewView.jsx').then((m) => ({ default: m.OverviewView })),
+);
+const DeployView = lazy(() =>
+  import('./components/DeployView.jsx').then((m) => ({ default: m.DeployView })),
+);
+const WorkspacesView = lazy(() =>
+  import('./components/WorkspacesView.jsx').then((m) => ({ default: m.WorkspacesView })),
+);
+const UsersQuotasView = lazy(() =>
+  import('./components/UsersQuotasView.jsx').then((m) => ({ default: m.UsersQuotasView })),
+);
+const AuditView = lazy(() =>
+  import('./components/AuditSessionsView.jsx').then((m) => ({ default: m.AuditView })),
+);
+const SessionsView = lazy(() =>
+  import('./components/AuditSessionsView.jsx').then((m) => ({ default: m.SessionsView })),
+);
+const CliSetupView = lazy(() =>
+  import('./components/CliSetupView.jsx').then((m) => ({ default: m.CliSetupView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView.jsx').then((m) => ({ default: m.SettingsView })),
+);
+const DeploymentDrawer = lazy(() =>
+  import('./components/DeploymentDrawer.jsx').then((m) => ({ default: m.DeploymentDrawer })),
+);
 
 const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'users', 'audit', 'sessions', 'cli', 'settings']);
 
@@ -213,6 +233,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FAF9FC] flex text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 px-3.5 py-2 rounded-xl bg-white border border-[#E040C0] text-[#C0269B] text-[13px] font-semibold shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Left Sidebar (sticky to viewport across all pages) */}
       <div className="hidden md:flex sticky top-0 h-screen shrink-0 z-20">
         <Sidebar
@@ -274,15 +300,30 @@ export default function App() {
           onToggleMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        <main className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto focus:outline-none"
+        >
           {dataError && (
-            <div className="idli-fade-up mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] shadow-xs">
+            <div
+              role="alert"
+              className="idli-fade-up mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px] shadow-xs"
+            >
               {dataError}
             </div>
           )}
 
           <div key={activeTab} className="idli-fade-up">
-            {activeTab === 'overview' && (
+            <Suspense
+              fallback={
+                <div className="idli-card p-10 flex items-center justify-center gap-3 text-[13px] text-slate-600">
+                  <div className="w-5 h-5 rounded-full border-2 border-[#FCE5F4] border-t-[#E040C0] animate-spin" />
+                  <span>Loading view...</span>
+                </div>
+              }
+            >
+              {activeTab === 'overview' && (
               <OverviewView
                 viewer={viewer}
                 workspaces={workspaces}
@@ -506,20 +547,23 @@ export default function App() {
                 onLogout={handleLogout}
               />
             )}
+            </Suspense>
           </div>
         </main>
       </div>
 
       {/* Live Inspection & Lifecycle Drawer */}
-      <DeploymentDrawer
-        deployment={selectedDeployment}
-        initialTab={drawerTab}
-        isAdmin={isAdmin}
-        quotaLeft={selectedQuota.quotaLeft}
-        maxApps={selectedQuota.maxApps}
-        onClose={() => setSelectedDeployment(null)}
-        onMutated={() => loadBootstrap()}
-      />
+      <Suspense fallback={null}>
+        <DeploymentDrawer
+          deployment={selectedDeployment}
+          initialTab={drawerTab}
+          isAdmin={isAdmin}
+          quotaLeft={selectedQuota.quotaLeft}
+          maxApps={selectedQuota.maxApps}
+          onClose={() => setSelectedDeployment(null)}
+          onMutated={() => loadBootstrap()}
+        />
+      </Suspense>
     </div>
   );
 }

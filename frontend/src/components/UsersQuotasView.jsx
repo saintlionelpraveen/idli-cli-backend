@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -29,21 +29,56 @@ import {
 import { Pagination, usePagination } from './Pagination.jsx';
 
 function ModalShell({ title, subtitle, onClose, children }) {
+  const headingId = useId();
+  const dialogRef = useRef(null);
+
+  useEffect(() => {
+    const prevFocus = document.activeElement;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    dialogRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (prevFocus && typeof prevFocus.focus === 'function') {
+        prevFocus.focus();
+      }
+    };
+  }, [onClose]);
+
   const modal = (
-    <div className="idli-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-[2px]">
-      <div className="idli-modal-in idli-popover w-full max-w-lg rounded-2xl bg-white border border-[#E6E9F0] overflow-hidden">
+    <div
+      className="idli-backdrop-in fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+        className="idli-modal-in idli-popover w-full max-w-lg rounded-2xl bg-white border border-[#E6E9F0] overflow-hidden focus:outline-none"
+      >
         <div className="px-5 py-4 border-b border-[#F1F3F5] bg-[#FDF4FB]/70 flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-[16px] font-semibold text-slate-900">{title}</h3>
-            {subtitle && <p className="text-[12px] text-slate-500 mt-0.5">{subtitle}</p>}
+            <h3 id={headingId} className="text-[16px] font-semibold text-slate-900">
+              {title}
+            </h3>
+            {subtitle && <p className="text-[12px] text-slate-600 mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="idli-btn-subtle p-1.5 rounded-lg text-slate-500 hover:text-slate-800"
+            className="idli-btn-subtle p-1.5 rounded-lg text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
             aria-label="Close modal"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         </div>
         <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
@@ -566,49 +601,49 @@ export function UsersQuotasView({
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="idli-card idli-card-hover p-4">
-          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500">
             Total Accounts
           </div>
           <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.total}
           </div>
-          <div className="text-[11.5px] text-slate-500 mt-1">
+          <div className="text-[11.5px] text-slate-600 mt-1">
             {summary.enabledCount} active · {summary.total - summary.enabledCount} disabled
           </div>
         </div>
 
         <div className="idli-card idli-card-hover p-4">
-          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500">
             Custom Quotas
           </div>
           <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.customCount}
           </div>
-          <div className="text-[11.5px] text-slate-500 mt-1">
+          <div className="text-[11.5px] text-slate-600 mt-1">
             Default cap: {defMaxApps} app slots/user
           </div>
         </div>
 
         <div className="idli-card idli-card-hover p-4">
-          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500">
             Fleet Slot Usage
           </div>
           <div className="text-[25px] font-semibold text-slate-900 mt-1 tabular-nums">
             {summary.usedSlots} / {summary.totalSlots}
           </div>
-          <div className="text-[11.5px] text-slate-500 mt-1">
+          <div className="text-[11.5px] text-slate-600 mt-1">
             {Math.max(0, summary.totalSlots - summary.usedSlots)} total slots available
           </div>
         </div>
 
         <div className="idli-card idli-card-hover p-4">
-          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+          <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500">
             Deploy Success Rate
           </div>
-          <div className="text-[25px] font-semibold text-emerald-600 mt-1 tabular-nums">
+          <div className="text-[25px] font-semibold text-emerald-700 mt-1 tabular-nums">
             {summary.successPct}%
           </div>
-          <div className="text-[11.5px] text-slate-500 mt-1">
+          <div className="text-[11.5px] text-slate-600 mt-1">
             Across all managed tenant namespaces
           </div>
         </div>
@@ -732,8 +767,8 @@ export function UsersQuotasView({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11.5px] text-slate-500 truncate max-w-[250px] mt-0.5">
-                              {u.email} &middot; <span className="font-mono text-slate-400">{u.userId}</span>
+                            <div className="text-[11.5px] text-slate-600 truncate max-w-[250px] mt-0.5">
+                              {u.email} &middot; <span className="font-mono text-slate-500">{u.userId}</span>
                             </div>
                           </div>
                         </div>
@@ -747,9 +782,10 @@ export function UsersQuotasView({
                             disabled={stepBusy || maxApps <= 0}
                             onClick={() => handleQuickStep(u, -1)}
                             title="Remove 1 app quota slot"
-                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40 flex items-center justify-center text-slate-600 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
+                            aria-label={`Decrease app quota for ${u.fullName || u.email}`}
+                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40 flex items-center justify-center text-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            <Minus aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
 
                           <div className="flex-1 min-w-[115px]">
@@ -761,7 +797,7 @@ export function UsersQuotasView({
                                 className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
                                   u.isCustomQuota
                                     ? 'bg-[#FCE5F4] text-[#C0269B]'
-                                    : 'bg-slate-100 text-slate-500'
+                                    : 'bg-slate-100 text-slate-600'
                                 }`}
                               >
                                 {u.isCustomQuota ? 'Custom' : 'Default'}
@@ -775,7 +811,7 @@ export function UsersQuotasView({
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
-                            <div className="text-[10.5px] text-slate-400 mt-0.5">
+                            <div className="text-[10.5px] text-slate-500 mt-0.5">
                               {quotaLeft} remaining
                             </div>
                           </div>
@@ -785,9 +821,10 @@ export function UsersQuotasView({
                             disabled={stepBusy || maxApps >= 100}
                             onClick={() => handleQuickStep(u, 1)}
                             title="Add 1 app quota slot"
-                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/40 flex items-center justify-center text-slate-600 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
+                            aria-label={`Increase app quota for ${u.fullName || u.email}`}
+                            className="w-7 h-7 rounded-lg border border-[#E5E7EB] bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/40 flex items-center justify-center text-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -811,8 +848,8 @@ export function UsersQuotasView({
                           )}
                         </div>
                         {(u.cpuUsedM > 0 || u.memUsedMi > 0) && (
-                          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1 whitespace-nowrap">
-                            <Cpu className="w-3 h-3" />
+                          <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 whitespace-nowrap">
+                            <Cpu aria-hidden="true" className="w-3 h-3" />
                             <span>
                               Live: {u.memUsedMi || 0} MiB &middot; {u.cpuUsedM || 0}m
                             </span>
@@ -824,11 +861,11 @@ export function UsersQuotasView({
                       <td className="px-4 py-3 align-middle min-w-[130px] whitespace-nowrap">
                         <div className="text-slate-800 font-medium">
                           {u.deployedApps || 0} live{' '}
-                          <span className="text-slate-400 font-normal">
+                          <span className="text-slate-500 font-normal">
                             ({u.totalDeploys || 0} deploys)
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
+                        <div className="text-[11px] text-slate-500 mt-0.5">
                           {(u.totalDeploys || 0) > 0 ? `${u.successRatePct ?? 100}% success` : 'No deploys yet'}
                           {u.activeSessions > 0 ? ` · ${u.activeSessions} session${u.activeSessions === 1 ? '' : 's'}` : ''}
                         </div>
@@ -840,9 +877,10 @@ export function UsersQuotasView({
                           <button
                             type="button"
                             onClick={() => openEditQuota(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#F3CBE7] bg-[#FDF4FB] hover:bg-[#FCE5F4] text-[#C0269B] text-[11.5px] font-medium shadow-xs transition-colors"
+                            aria-label={`Configure quota for ${u.fullName || u.email}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#F3CBE7] bg-[#FDF4FB] hover:bg-[#FCE5F4] text-[#C0269B] text-[11.5px] font-medium shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
                           >
-                            <Sliders className="w-3.5 h-3.5" />
+                            <Sliders aria-hidden="true" className="w-3.5 h-3.5" />
                             <span>Quota</span>
                           </button>
 
@@ -850,9 +888,10 @@ export function UsersQuotasView({
                             type="button"
                             onClick={() => openEditUser(u)}
                             title="Edit user role, name, or password"
-                            className="idli-btn-subtle p-1.5 rounded-lg text-slate-600"
+                            aria-label={`Edit user ${u.fullName || u.email}`}
+                            className="idli-btn-subtle p-1.5 rounded-lg text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                           </button>
 
                           {!protectedUser && (
@@ -862,13 +901,22 @@ export function UsersQuotasView({
                                 disabled={toggleBusy}
                                 onClick={() => handleToggleEnabled(u)}
                                 title={u.enabled ? 'Disable user account' : 'Enable user account'}
-                                className={`p-1.5 rounded-lg border shadow-xs transition-colors disabled:opacity-40 ${
+                                aria-label={
+                                  u.enabled
+                                    ? `Disable user ${u.fullName || u.email}`
+                                    : `Enable user ${u.fullName || u.email}`
+                                }
+                                className={`p-1.5 rounded-lg border shadow-xs transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45 ${
                                   u.enabled
                                     ? 'border-[#E5E7EB] bg-white hover:bg-amber-50 hover:border-amber-200 text-slate-600 hover:text-amber-700'
                                     : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                                 }`}
                               >
-                                {u.enabled ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                {u.enabled ? (
+                                  <UserX aria-hidden="true" className="w-3.5 h-3.5" />
+                                ) : (
+                                  <UserCheck aria-hidden="true" className="w-3.5 h-3.5" />
+                                )}
                               </button>
 
                               <button
@@ -878,9 +926,10 @@ export function UsersQuotasView({
                                   setDeleteTeardown(true);
                                 }}
                                 title="Remove user"
-                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shadow-xs transition-colors"
+                                aria-label={`Remove user ${u.fullName || u.email}`}
+                                className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 aria-hidden="true" className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}

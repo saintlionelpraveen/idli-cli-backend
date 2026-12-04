@@ -52,9 +52,11 @@ export function Sidebar({
           if (mobile && onCloseMobile) onCloseMobile();
         }}
         title={collapsed ? item.label : undefined}
+        aria-label={item.label}
+        aria-current={isActive ? 'page' : undefined}
         className={`w-full flex items-center ${
           collapsed ? 'justify-center px-2' : 'justify-start px-3'
-        } py-2.5 rounded-xl text-[13.5px] transition-all duration-150 group ${
+        } py-2.5 rounded-xl text-[13.5px] transition-all duration-150 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45 ${
           isActive
             ? 'bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] font-medium shadow-[0_1px_2px_rgba(224,64,192,0.06)]'
             : 'border border-transparent text-[#4B5563] hover:bg-white/70 hover:text-slate-900 font-normal'
@@ -62,6 +64,7 @@ export function Sidebar({
       >
         <span className="flex items-center gap-3 min-w-0">
           <Icon
+            aria-hidden="true"
             className={`w-4 h-4 shrink-0 transition-colors ${
               isActive
                 ? 'text-[#D628B0]'
@@ -76,6 +79,7 @@ export function Sidebar({
 
   return (
     <aside
+      aria-label="Sidebar"
       className={`h-full relative flex flex-col shrink-0 bg-[#FDF4FB] border-r border-[#F2E2EE] select-none transition-all duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[228px]'
       }`}
@@ -87,12 +91,13 @@ export function Sidebar({
           onClick={onToggleCollapse}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden md:flex items-center justify-center w-6 h-6 rounded-full bg-white border border-[#EED9E8] text-slate-500 hover:text-[#C0269B] hover:border-[#F0B4DF] shadow-sm transition-all duration-150 absolute -right-3 top-1/2 -translate-y-1/2 z-30"
+          aria-expanded={!collapsed}
+          className="hidden md:flex items-center justify-center w-6 h-6 rounded-full bg-white border border-[#EED9E8] text-slate-600 hover:text-[#C0269B] hover:border-[#F0B4DF] shadow-sm transition-all duration-150 absolute -right-3 top-1/2 -translate-y-1/2 z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
         >
           {collapsed ? (
-            <ChevronsRight className="w-3.5 h-3.5" />
+            <ChevronsRight aria-hidden="true" className="w-3.5 h-3.5" />
           ) : (
-            <ChevronsLeft className="w-3.5 h-3.5" />
+            <ChevronsLeft aria-hidden="true" className="w-3.5 h-3.5" />
           )}
         </button>
       )}
@@ -106,7 +111,8 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => onSelectTab('overview')}
-          className="flex items-center gap-1.5 group focus:outline-none"
+          className="flex items-center gap-1.5 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45 rounded-lg px-1"
+          aria-label="Go to Overview"
           title="iDLiSTaCK Console"
         >
           {collapsed ? (
@@ -125,23 +131,24 @@ export function Sidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/70"
+            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
             aria-label="Close navigation menu"
           >
-            <X className="w-4 h-4" />
+            <X aria-hidden="true" className="w-4 h-4" />
           </button>
         )}
       </div>
 
       {/* Navigation Sections */}
-      <div
+      <nav
+        aria-label="Primary navigation"
         className={`flex-1 overflow-y-auto py-3 space-y-5 ${
           collapsed ? 'px-2.5' : 'px-3.5'
         }`}
       >
         <div>
           {!collapsed && (
-            <div className="px-3 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#7D6C78]">
+            <div className="px-3 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#6B5A66]">
               {isAdmin ? 'Cluster Fleet' : 'Workspace'}
             </div>
           )}
@@ -150,23 +157,24 @@ export function Sidebar({
 
         <div>
           {!collapsed && (
-            <div className="px-3 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#7D6C78]">
+            <div className="px-3 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#6B5A66]">
               Platform
             </div>
           )}
           <div className="space-y-1">{platformNav.map(renderItem)}</div>
         </div>
-      </div>
+      </nav>
 
       {/* Bottom Sticky Actions */}
-      <div
+      <nav
+        aria-label="Account navigation"
         className={`py-3 border-t border-[#F0DFEC] shrink-0 space-y-1 ${
           collapsed ? 'px-2.5' : 'px-3.5'
         }`}
       >
         {renderItem({ id: 'cli', label: 'CLI & Setup', icon: Terminal })}
         {renderItem({ id: 'settings', label: 'Settings', icon: Settings })}
-      </div>
+      </nav>
     </aside>
   );
 }

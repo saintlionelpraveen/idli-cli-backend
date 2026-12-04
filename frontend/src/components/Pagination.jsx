@@ -62,8 +62,7 @@ export function usePagination(items, initialPageSize = 6) {
 }
 
 /**
- * Shared clean pagination footer for tables and card grids.
- * Fixed compact page sizes keep every view crisp without horizontal/vertical bloat.
+ * Shared accessible pagination footer for tables and card grids.
  */
 export function Pagination({
   page,
@@ -83,27 +82,27 @@ export function Pagination({
 
   const wrapperClass =
     variant === 'standalone'
-      ? 'idli-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up'
+      ? 'idli-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3'
       : 'px-4 py-3 border-t border-[#F1F2F6] bg-[#FCFCFE]/90 flex flex-wrap items-center justify-between gap-3 rounded-b-xl';
 
   return (
     <div className={wrapperClass}>
-      <div className="flex flex-wrap items-center gap-3 text-[12px] text-slate-500">
+      <div className="flex flex-wrap items-center gap-3 text-[12px] text-slate-600">
         <span>
           Showing <span className="font-semibold text-slate-800">{from}&ndash;{to}</span> of{' '}
           <span className="font-semibold text-slate-800">{totalItems}</span>
         </span>
       </div>
 
-      <div className="flex items-center gap-1">
+      <nav aria-label="Pagination" className="flex items-center gap-1">
         <button
           type="button"
           onClick={() => onPageChange(safePage - 1)}
           disabled={safePage <= 1}
           aria-label="Previous page"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-[#E5E7EB] bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <ChevronLeft aria-hidden="true" className="w-3.5 h-3.5" />
           {!compact && <span>Prev</span>}
         </button>
 
@@ -112,7 +111,8 @@ export function Pagination({
             typeof item === 'string' ? (
               <span
                 key={item}
-                className="px-1.5 text-[12px] text-slate-400 select-none"
+                aria-hidden="true"
+                className="px-1.5 text-[12px] text-slate-500 select-none"
               >
                 &hellip;
               </span>
@@ -120,8 +120,10 @@ export function Pagination({
               <button
                 key={item}
                 type="button"
+                aria-label={`Page ${item}`}
+                aria-current={item === safePage ? 'page' : undefined}
                 onClick={() => onPageChange(item)}
-                className={`min-w-[30px] h-[30px] px-2 rounded-lg text-[12px] font-medium transition-all duration-150 ${
+                className={`min-w-[30px] h-[30px] px-2 rounded-lg text-[12px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40 ${
                   item === safePage
                     ? 'bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] font-semibold shadow-xs'
                     : 'bg-white border border-transparent text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
@@ -143,12 +145,12 @@ export function Pagination({
           onClick={() => onPageChange(safePage + 1)}
           disabled={safePage >= totalPages}
           aria-label="Next page"
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-[#E5E7EB] bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-[#E5E7EB] bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/40"
         >
           {!compact && <span>Next</span>}
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight aria-hidden="true" className="w-3.5 h-3.5" />
         </button>
-      </div>
+      </nav>
     </div>
   );
 }

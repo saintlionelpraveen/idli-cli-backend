@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -169,9 +170,32 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
     cp_pods = []
     node_pod_counts = {}
 
+    kube_specs = {
+        "nodes": (["get", "nodes", "-o", "json"], 8),
+        "node_metrics": (["get", "--raw", "/apis/metrics.k8s.io/v1beta1/nodes"], 8),
+        "pods": (["get", "pods", "-A", "-o", "json"], 10),
+        "pod_metrics": (["get", "--raw", "/apis/metrics.k8s.io/v1beta1/pods"], 8),
+        "rq": (["get", "resourcequotas", "-A", "-o", "json"], 8),
+        "pvc": (["get", "persistentvolumeclaims", "-A", "-o", "json"], 8),
+    }
+    kube_res = {k: (1, "", "") for k in kube_specs}
     try:
-        rc_n, out_n, _ = _run_kubectl(kubectl, tbot_kc, ["get", "nodes", "-o", "json"], timeout=8)
-        rc_nm, out_nm, _ = _run_kubectl(kubectl, tbot_kc, ["get", "--raw", "/apis/metrics.k8s.io/v1beta1/nodes"], timeout=8)
+        with ThreadPoolExecutor(max_workers=len(kube_specs)) as pool:
+            futs = {
+                k: pool.submit(_run_kubectl, kubectl, tbot_kc, args, to)
+                for k, (args, to) in kube_specs.items()
+            }
+            for k, fut in futs.items():
+                try:
+                    kube_res[k] = fut.result()
+                except Exception as exc:
+                    frappe.logger().warning(f"admin kubectl {k} failed: {exc}")
+    except Exception as exc:
+        frappe.logger().warning(f"admin metrics pool failed: {exc}")
+
+    try:
+        rc_n, out_n, _ = kube_res["nodes"]
+        rc_nm, out_nm, _ = kube_res["node_metrics"]
         node_usage = {}
         if rc_nm == 0 and out_nm:
             for item in json.loads(out_nm).get("items", []):
@@ -221,10 +245,10 @@ def _collect_admin_cluster_metrics(svc: TeleportM2MService, latest_deps: list[di
     # Collect cluster-wide pod health, metrics, and tenant ResourceQuotas via tbot read-only RBAC
     dep_by_ns = {d.get("cli_namespace"): d for d in latest_deps if d.get("cli_namespace")}
     try:
-        rc_p, out_p, _ = _run_kubectl(kubectl, tbot_kc, ["get", "pods", "-A", "-o", "json"], timeout=10)
-        rc_pm, out_pm, _ = _run_kubectl(kubectl, tbot_kc, ["get", "--raw", "/apis/metrics.k8s.io/v1beta1/pods"], timeout=8)
-        rc_rq, out_rq, _ = _run_kubectl(kubectl, tbot_kc, ["get", "resourcequotas", "-A", "-o", "json"], timeout=8)
-        rc_pvc, out_pvc, _ = _run_kubectl(kubectl, tbot_kc, ["get", "persistentvolumeclaims", "-A", "-o", "json"], timeout=8)
+        rc_p, out_p, _ = kube_res["pods"]
+        rc_pm, out_pm, _ = kube_res["pod_metrics"]
+        rc_rq, out_rq, _ = kube_res["rq"]
+        rc_pvc, out_pvc, _ = kube_res["pvc"]
 
         pod_usage = {}
         if rc_pm == 0 and out_pm:
@@ -515,6 +539,34 @@ def _normalize_user_image(raw_url: str, uid: str) -> str:
     return ""
 
 
+def _get_read_notif_ids(user: str) -> list[str]:
+    if not user or user == "Guest":
+        return []
+    raw = frappe.defaults.get_user_default("idli_read_notif_ids", user=user)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(x)[:160] for x in parsed if x][-200:]
+    except Exception:
+        pass
+    return []
+
+
+def _save_read_notif_ids(user: str, ids: list[str]) -> list[str]:
+    clean = []
+    seen = set()
+    for item in ids or []:
+        s = str(item or "").strip()[:160]
+        if s and s not in seen:
+            seen.add(s)
+            clean.append(s)
+    clean = clean[-200:]
+    frappe.defaults.set_user_default("idli_read_notif_ids", json.dumps(clean), user=user)
+    return clean
+
+
 def _user_profile(user: str) -> dict:
     doc = frappe.db.get_value(
         "User",
@@ -547,6 +599,7 @@ def _user_profile(user: str) -> dict:
         "phone": (doc.get("mobile_no") or doc.get("phone") or "").strip(),
         "location": (doc.get("location") or "").strip(),
         "bio": (doc.get("bio") or "").strip(),
+        "readNotifIds": _get_read_notif_ids(user),
     }
 
 
@@ -1763,7 +1816,7 @@ def _resolve_legacy_user_avatar(safe_uid: str):
     """Serve existing Frappe Desk /files/ or /private/files/ user_image through portal route."""
     users = frappe.get_all(
         "User",
-        filters={"name": ["not in", ["Guest"]], "user_image": ["is", "set"]},
+        filters={"name": ["not in", ["Guest"]], "user_image": ["like", "/%files/%"]},
         fields=["name", "email", "user_image"],
     )
     img_path = ""
@@ -1805,6 +1858,9 @@ def _send_avatar_file(filename: str, mime: str, fpath: str) -> None:
     frappe.response.filecontent = content
     frappe.response.content_type = mime
     frappe.response.display_content_as = "inline"
+    if not hasattr(frappe.local, "response_headers") or frappe.local.response_headers is None:
+        frappe.local.response_headers = {}
+    frappe.local.response_headers["Cache-Control"] = "private, max-age=3600"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1832,6 +1888,28 @@ def user_avatar(uid=None):
 
 
 @frappe.whitelist(allow_guest=True)
+def mark_notifications_read(ids=None):
+    """Persist read notification IDs for the authenticated user across browsers/sessions."""
+    viewer = _resolve_portal_user(required=True)
+    if not viewer or viewer == "Guest":
+        frappe.throw(_("Authentication required"), frappe.AuthenticationError)
+
+    parsed = ids
+    if isinstance(parsed, str):
+        try:
+            parsed = json.loads(parsed)
+        except Exception:
+            parsed = [s.strip() for s in parsed.split(",") if s.strip()]
+    if not isinstance(parsed, list):
+        parsed = []
+
+    merged = _get_read_notif_ids(viewer) + [str(x) for x in parsed]
+    saved = _save_read_notif_ids(viewer, merged)
+    frappe.db.commit()
+    return {"status": "success", "readNotifIds": saved}
+
+
+@frappe.whitelist(allow_guest=True)
 def update_my_profile(
     full_name=None,
     phone=None,
@@ -1839,9 +1917,10 @@ def update_my_profile(
     bio=None,
     avatar_base64=None,
     remove_avatar=0,
+    current_password=None,
     new_password=None,
 ):
-    """Update the signed-in user's own profile details, password, and avatar photo."""
+    """Update the signed-in user's own profile details, password (verified), and avatar photo."""
     viewer = _resolve_portal_user(required=True)
     if not viewer or viewer == "Guest":
         frappe.throw(_("Authentication required"), frappe.AuthenticationError)
@@ -1902,14 +1981,23 @@ def update_my_profile(
             fh.write(img_bytes)
         doc.user_image = f"/api/method/idli_cli.api.portal.user_avatar?uid={uid}&v={int(time.time())}"
 
-    doc.save(ignore_permissions=True)
-
     if new_password is not None and str(new_password).strip():
         pwd = str(new_password)
+        if not current_password:
+            frappe.throw(_("Current password is required to set a new password"), frappe.ValidationError)
+        from frappe.utils.password import check_password, update_password
+
+        try:
+            check_password(viewer, str(current_password))
+        except frappe.AuthenticationError:
+            frappe.throw(_("Current password is incorrect"), frappe.AuthenticationError)
+
         if len(pwd) < 6:
-            frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
-        from frappe.utils.password import update_password
+            frappe.throw(_("New password must be at least 6 characters"), frappe.ValidationError)
+        doc.save(ignore_permissions=True)
         update_password(viewer, pwd)
+    else:
+        doc.save(ignore_permissions=True)
 
     _audit(viewer, "status", "", "Success", f"User {viewer} updated profile details")
     frappe.db.commit()

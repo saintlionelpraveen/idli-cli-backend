@@ -14,6 +14,7 @@ import {
   Terminal,
   User as UserIcon,
 } from 'lucide-react';
+import { markNotificationsRead } from '../api.js';
 
 function UserAvatar({ userImage, initials, sizeClass = 'w-8 h-8', textClass = 'text-[11.5px]' }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -63,20 +64,28 @@ export function Header({
   const [readIds, setReadIds] = useState(() => {
     try {
       const saved = window.localStorage.getItem(storageKey);
-      return saved ? new Set(JSON.parse(saved)) : new Set();
+      const local = saved ? JSON.parse(saved) : [];
+      const remote = Array.isArray(viewer?.readNotifIds) ? viewer.readNotifIds : [];
+      return new Set([...local, ...remote]);
     } catch {
-      return new Set();
+      return new Set(Array.isArray(viewer?.readNotifIds) ? viewer.readNotifIds : []);
     }
   });
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(storageKey);
-      setReadIds(saved ? new Set(JSON.parse(saved)) : new Set());
+      const local = saved ? JSON.parse(saved) : [];
+      const remote = Array.isArray(viewer?.readNotifIds) ? viewer.readNotifIds : [];
+      const merged = new Set([...local, ...remote]);
+      setReadIds(merged);
+      if (remote.length > 0) {
+        window.localStorage.setItem(storageKey, JSON.stringify([...merged].slice(-200)));
+      }
     } catch {
-      setReadIds(new Set());
+      setReadIds(new Set(Array.isArray(viewer?.readNotifIds) ? viewer.readNotifIds : []));
     }
-  }, [storageKey]);
+  }, [storageKey, viewer?.readNotifIds]);
 
   const wsRef = useRef(null);
   const bellRef = useRef(null);
@@ -88,8 +97,19 @@ export function Header({
       if (bellRef.current && !bellRef.current.contains(e.target)) setBellOpen(false);
       if (userRef.current && !userRef.current.contains(e.target)) setUserOpen(false);
     };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setWsOpen(false);
+        setBellOpen(false);
+        setUserOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const isAdmin = !!viewer?.isAdmin;
@@ -178,13 +198,14 @@ export function Header({
   const hasUnread = totalUnreadCount > 0;
 
   const markAllRead = () => {
-    const next = new Set([...readIds, ...allNotificationIds]);
-    setReadIds(next);
+    const mergedList = [...new Set([...readIds, ...allNotificationIds])].slice(-200);
+    setReadIds(new Set(mergedList));
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify([...next].slice(-200)));
+      window.localStorage.setItem(storageKey, JSON.stringify(mergedList));
     } catch {
       // ignore storage failure
     }
+    markNotificationsRead(mergedList).catch(() => {});
   };
 
   const displayImage = viewer?.userImage || ownWorkspace?.userImage || '';
@@ -196,18 +217,18 @@ export function Header({
         <button
           type="button"
           onClick={onToggleMobileMenu}
-          className="md:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
+          className="md:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
           aria-label="Open menu"
         >
-          <Menu className="w-5 h-5" />
+          <Menu aria-hidden="true" className="w-5 h-5" />
         </button>
 
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#EAEBEF] shadow-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-100" />
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-100" />
           <span className="text-[12.5px] font-semibold text-slate-800 whitespace-nowrap">
             {isAdmin ? 'K3s Mesh' : 'Cloud Workspace'}
           </span>
-          <span className="text-[11.5px] text-slate-500 hidden sm:inline whitespace-nowrap">
+          <span className="text-[11.5px] text-slate-600 hidden sm:inline whitespace-nowrap">
             {isAdmin && nodeTotal > 0
               ? `${readyNodes}/${nodeTotal} Nodes Ready`
               : 'Isolated & Ready'}
@@ -219,9 +240,11 @@ export function Header({
           onClick={onRefresh}
           disabled={refreshing}
           title="Refresh telemetry"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-60"
+          aria-label="Refresh telemetry"
+          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
         >
           <RefreshCw
+            aria-hidden="true"
             className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#E040C0]' : ''}`}
           />
         </button>
@@ -233,12 +256,15 @@ export function Header({
         <div className="relative" ref={wsRef}>
           <button
             type="button"
+            aria-haspopup="true"
+            aria-expanded={wsOpen}
+            aria-label="My Workspace details"
             onClick={() => {
               setWsOpen((v) => !v);
               setBellOpen(false);
               setUserOpen(false);
             }}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
           >
             {displayImage ? (
               <UserAvatar
@@ -248,18 +274,23 @@ export function Header({
                 textClass="text-[9px]"
               />
             ) : (
-              <UserIcon className="w-3.5 h-3.5 text-slate-500" />
+              <UserIcon aria-hidden="true" className="w-3.5 h-3.5 text-slate-500" />
             )}
             <span className="max-w-[140px] truncate">My Workspace</span>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+              aria-hidden="true"
+              className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
                 wsOpen ? 'rotate-180' : ''
               }`}
             />
           </button>
 
           {wsOpen && (
-            <div className="absolute right-0 mt-2 w-[310px] bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-3 px-4 z-50 animate-scale-in">
+            <div
+              role="dialog"
+              aria-label="Own workspace overview"
+              className="idli-popover-in idli-popover absolute right-0 mt-2 w-[310px] bg-white rounded-2xl border border-[#ECECEF] py-3 px-4 z-50"
+            >
               <div className="flex items-center gap-3 pb-3 border-b border-[#F1F2F6]">
                 <UserAvatar
                   userImage={displayImage}
@@ -276,13 +307,13 @@ export function Header({
                       className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-wide ${
                         isAdmin
                           ? 'bg-[#FCE5F4] text-[#C0269B]'
-                          : 'bg-slate-100 text-slate-600'
+                          : 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       {isAdmin ? 'Admin' : 'Member'}
                     </span>
                   </div>
-                  <div className="text-[11.5px] text-slate-500 truncate">
+                  <div className="text-[11.5px] text-slate-600 truncate">
                     {viewer?.email}
                   </div>
                 </div>
@@ -290,13 +321,13 @@ export function Header({
 
               <div className="py-3 space-y-2 text-[12px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Workspace</span>
+                  <span className="text-slate-600">Workspace</span>
                   <span className="font-mono text-[11px] font-medium text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
                     {ownWorkspace?.namespace || `saas-${viewer?.userId || 'personal'}`}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Active Workloads</span>
+                  <span className="text-slate-600">Active Workloads</span>
                   <span className="font-semibold text-slate-900">
                     {ownWorkspace?.activeApps ?? deployments.length}{' '}
                     {ownWorkspace?.quota?.maxApps != null
@@ -306,9 +337,9 @@ export function Header({
                 </div>
                 {viewer?.location && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500">Location</span>
+                    <span className="text-slate-600">Location</span>
                     <span className="inline-flex items-center gap-1 text-slate-700 truncate max-w-[180px]">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                      <MapPin aria-hidden="true" className="w-3 h-3 text-slate-500 shrink-0" />
                       <span className="truncate">{viewer.location}</span>
                     </span>
                   </div>
@@ -323,9 +354,9 @@ export function Header({
                       setWsOpen(false);
                       onEditProfile();
                     }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-medium bg-[#FDF4FB] hover:bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[12.5px] font-medium bg-[#FDF4FB] hover:bg-[#FCE5F4] border border-[#F3CBE7] text-[#C0269B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
+                    <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Profile Settings</span>
                   </button>
                 </div>
@@ -338,22 +369,31 @@ export function Header({
         <div className="relative" ref={bellRef}>
           <button
             type="button"
+            aria-haspopup="true"
+            aria-expanded={bellOpen}
+            aria-label={hasUnread ? `Notifications (${totalUnreadCount} unread)` : 'Notifications'}
             onClick={() => {
               setBellOpen((v) => !v);
               setWsOpen(false);
               setUserOpen(false);
             }}
-            className="relative p-2 rounded-full border border-[#EAECEF] bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs"
-            aria-label="Notifications"
+            className="relative p-2 rounded-full border border-[#EAECEF] bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
           >
-            <Bell className="w-4 h-4" />
+            <Bell aria-hidden="true" className="w-4 h-4" />
             {hasUnread && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E040C0] ring-2 ring-white animate-pulse" />
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E040C0] ring-2 ring-white animate-pulse"
+              />
             )}
           </button>
 
           {bellOpen && (
-            <div className="absolute right-0 mt-2 w-[345px] bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-2.5 z-50 animate-scale-in">
+            <div
+              role="dialog"
+              aria-label="Notifications"
+              className="idli-popover-in idli-popover absolute right-0 mt-2 w-[345px] bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
+            >
               <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-[12.5px] font-semibold text-slate-900">
@@ -370,9 +410,9 @@ export function Header({
                   <button
                     type="button"
                     onClick={markAllRead}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#C0269B] hover:bg-[#FDF2FA] transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#C0269B] hover:bg-[#FDF2FA] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
                   >
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    <CheckCheck aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Read all</span>
                   </button>
                 )}
@@ -382,12 +422,12 @@ export function Header({
                 {totalUnreadCount === 0 ? (
                   <div className="px-4 py-8 text-center">
                     <div className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-600 flex items-center justify-center mx-auto mb-2.5">
-                      <CheckCircle2 className="w-4 h-4" />
+                      <CheckCircle2 aria-hidden="true" className="w-4 h-4" />
                     </div>
                     <div className="text-[12.5px] font-semibold text-slate-800">
                       All caught up
                     </div>
-                    <div className="text-[11.5px] text-slate-400 mt-0.5">
+                    <div className="text-[11.5px] text-slate-500 mt-0.5">
                       No unread alerts or activity events.
                     </div>
                   </div>
@@ -398,7 +438,7 @@ export function Header({
                         key={a.notifId}
                         className="px-4 py-2.5 flex items-start gap-2.5 bg-rose-50/55"
                       >
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <AlertTriangle aria-hidden="true" className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[12px] font-semibold text-rose-700 truncate">
@@ -425,15 +465,15 @@ export function Header({
                             onInspectDeployment(d, 'logs');
                           }
                         }}
-                        className="w-full text-left px-4 py-2.5 hover:bg-rose-50/70 flex items-start gap-2.5 transition-colors"
+                        className="w-full text-left px-4 py-2.5 hover:bg-rose-50/70 flex items-start gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E040C0]/45"
                       >
-                        <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                        <AlertTriangle aria-hidden="true" className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
                         <div className="min-w-0">
                           <div className="text-[12px] font-semibold text-rose-700 truncate">
                             {d.appName} deployment failed
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {d.namespace} • Click to inspect logs
+                          <div className="text-[11px] text-slate-600 truncate">
+                            {d.namespace} &middot; Click to inspect logs
                           </div>
                         </div>
                       </button>
@@ -444,17 +484,17 @@ export function Header({
                         key={a.notifId}
                         className="px-4 py-2.5 flex items-start gap-2.5 hover:bg-slate-50/80 transition-colors"
                       >
-                        <Terminal className="w-3.5 h-3.5 text-[#E040C0] shrink-0 mt-1" />
+                        <Terminal aria-hidden="true" className="w-3.5 h-3.5 text-[#E040C0] shrink-0 mt-1" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[12px] font-medium text-slate-800 truncate">
                               {String(a.action || '').toUpperCase()} {a.appName || ''}
                             </span>
-                            <span className="text-[10px] text-slate-400 shrink-0">
+                            <span className="text-[10px] text-slate-500 shrink-0">
                               {a.timestampLabel || ''}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
+                          <div className="text-[11px] text-slate-600 truncate">
                             {a.details}
                           </div>
                         </div>
@@ -471,19 +511,26 @@ export function Header({
         <div className="relative" ref={userRef}>
           <button
             type="button"
+            aria-haspopup="true"
+            aria-expanded={userOpen}
+            aria-label={`Account menu for ${viewer?.fullName || viewer?.email || 'user'}`}
             onClick={() => {
               setUserOpen((v) => !v);
               setWsOpen(false);
               setBellOpen(false);
             }}
-            className="rounded-full transition-transform duration-150 hover:scale-105 focus:outline-none"
+            className="rounded-full transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
             title={viewer?.email || 'Account'}
           >
             <UserAvatar userImage={displayImage} initials={initials} />
           </button>
 
           {userOpen && (
-            <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-[#ECECEF] shadow-xl py-2.5 z-50 animate-scale-in">
+            <div
+              role="dialog"
+              aria-label="Account actions"
+              className="idli-popover-in idli-popover absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
+            >
               <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center gap-3">
                 <UserAvatar
                   userImage={displayImage}
@@ -495,11 +542,11 @@ export function Header({
                   <div className="text-[13px] font-semibold text-slate-900 truncate">
                     {viewer?.fullName || viewer?.email}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[11px] text-slate-600 truncate">
                     {viewer?.email}
                   </div>
                   <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium text-[#C0269B]">
-                    <Shield className="w-3 h-3" />
+                    <Shield aria-hidden="true" className="w-3 h-3" />
                     <span>{isAdmin ? 'Cluster Admin' : 'Tenant Workspace'}</span>
                   </div>
                 </div>
@@ -512,9 +559,9 @@ export function Header({
                     setUserOpen(false);
                     onEditProfile();
                   }}
-                  className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors mt-1"
+                  className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition-colors mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#E040C0]/45"
                 >
-                  <Pencil className="w-3.5 h-3.5 text-slate-500" />
+                  <Pencil aria-hidden="true" className="w-3.5 h-3.5 text-slate-600" />
                   <span>Edit Profile</span>
                 </button>
               )}
@@ -522,9 +569,9 @@ export function Header({
               <button
                 type="button"
                 onClick={onLogout}
-                className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition-colors"
+                className="w-full text-left px-4 py-2 text-[12.5px] font-medium text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500/40"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut aria-hidden="true" className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
               </button>
             </div>

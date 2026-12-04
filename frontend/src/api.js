@@ -1,5 +1,3 @@
-import { zipSync } from 'fflate';
-
 const BOOT = (typeof window !== 'undefined' && window.__IDLI_BOOT__) || {};
 let csrfToken = BOOT.csrfToken || '';
 const TOKEN_KEY = 'idli_portal_bearer_token';
@@ -230,6 +228,13 @@ export async function updateMyProfile(payload) {
   });
 }
 
+export async function markNotificationsRead(ids) {
+  return callPortal('mark_notifications_read', {
+    httpMethod: 'POST',
+    body: { ids },
+  });
+}
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',
@@ -308,6 +313,7 @@ export async function packFilesToZip(entries) {
     throw new Error('No deployable project files remained after skipping caches (.git/node_modules).');
   }
 
+  const { zipSync } = await import('fflate');
   const zipped = zipSync(filesObj, { level: 6 });
   if (zipped.byteLength > 54 * 1024 * 1024) {
     throw new Error('Compressed project exceeds the 55MB upload limit.');

@@ -11,7 +11,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: 'console.js',
-        chunkFileNames: 'console-[name].js',
+        chunkFileNames: 'console-[name]-[hash].js',
         assetFileNames: (assetInfo) => {
           if (assetInfo.name && assetInfo.name.endsWith('.css')) {
             return 'console.css';
