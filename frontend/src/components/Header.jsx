@@ -10,6 +10,7 @@ import {
   Menu,
   Pencil,
   RefreshCw,
+  Search,
   Shield,
   Terminal,
   User as UserIcon,
@@ -50,11 +51,14 @@ export function Header({
   auditLogs = [],
   nodes = [],
   refreshing,
+  lastSyncedAt,
   onRefresh,
+  onOpenPalette,
   onInspectDeployment,
   onEditProfile,
   onLogout,
   onToggleMobileMenu,
+  onToast,
 }) {
   const [wsOpen, setWsOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -206,6 +210,7 @@ export function Header({
       // ignore storage failure
     }
     markNotificationsRead(mergedList).catch(() => {});
+    onToast?.('Notifications cleared');
   };
 
   const displayImage = viewer?.userImage || ownWorkspace?.userImage || '';
@@ -248,10 +253,35 @@ export function Header({
             className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#E040C0]' : ''}`}
           />
         </button>
+
+        {lastSyncedAt && (
+          <span
+            className="text-[11px] text-slate-500 hidden lg:inline whitespace-nowrap"
+            aria-label={`Last telemetry sync at ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+          >
+            Synced {new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
+        )}
       </div>
 
-      {/* Right: Own Workspace Popover + Notifications + User Profile */}
-      <div className="flex items-center gap-2.5">
+      {/* Right: Quick Search + Own Workspace Popover + Notifications + User Profile */}
+      <div className="flex items-center gap-2 sm:gap-2.5">
+        {onOpenPalette && (
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            aria-label="Quick command palette (Ctrl+K)"
+            title="Quick jump (Ctrl+K)"
+            className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full border border-[#EAECEF] bg-white hover:bg-slate-50 text-slate-600 text-[12px] shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
+          >
+            <Search aria-hidden="true" className="w-3.5 h-3.5 text-slate-500" />
+            <span className="hidden lg:inline">Quick Jump</span>
+            <kbd className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 border border-slate-200 rounded text-slate-500">
+              ⌘K
+            </kbd>
+          </button>
+        )}
+
         {/* Own Workspace Alone Button + Popover */}
         <div className="relative" ref={wsRef}>
           <button
@@ -264,7 +294,7 @@ export function Header({
               setBellOpen(false);
               setUserOpen(false);
             }}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-white border border-[#E5E7EB] hover:border-[#E040C0]/40 hover:bg-slate-50/70 text-[12.5px] font-medium text-slate-700 shadow-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
           >
             {displayImage ? (
               <UserAvatar
@@ -276,7 +306,7 @@ export function Header({
             ) : (
               <UserIcon aria-hidden="true" className="w-3.5 h-3.5 text-slate-500" />
             )}
-            <span className="max-w-[140px] truncate">My Workspace</span>
+            <span className="hidden sm:inline max-w-[140px] truncate">My Workspace</span>
             <ChevronDown
               aria-hidden="true"
               className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
@@ -289,7 +319,7 @@ export function Header({
             <div
               role="dialog"
               aria-label="Own workspace overview"
-              className="idli-popover-in idli-popover absolute right-0 mt-2 w-[310px] bg-white rounded-2xl border border-[#ECECEF] py-3 px-4 z-50"
+              className="idli-popover-in idli-popover max-sm:fixed max-sm:left-4 max-sm:right-4 max-sm:top-[64px] sm:absolute sm:right-0 sm:mt-2 sm:w-[310px] bg-white rounded-2xl border border-[#ECECEF] py-3 px-4 z-50"
             >
               <div className="flex items-center gap-3 pb-3 border-b border-[#F1F2F6]">
                 <UserAvatar
@@ -392,7 +422,7 @@ export function Header({
             <div
               role="dialog"
               aria-label="Notifications"
-              className="idli-popover-in idli-popover absolute right-0 mt-2 w-[345px] bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
+              className="idli-popover-in idli-popover max-sm:fixed max-sm:left-4 max-sm:right-4 max-sm:top-[64px] sm:absolute sm:right-0 sm:mt-2 sm:w-[345px] bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
             >
               <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -529,7 +559,7 @@ export function Header({
             <div
               role="dialog"
               aria-label="Account actions"
-              className="idli-popover-in idli-popover absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
+              className="idli-popover-in idli-popover max-sm:fixed max-sm:left-4 max-sm:right-4 max-sm:top-[64px] sm:absolute sm:right-0 sm:mt-2 sm:w-64 bg-white rounded-2xl border border-[#ECECEF] py-2.5 z-50"
             >
               <div className="px-4 py-2 border-b border-[#F1F2F6] flex items-center gap-3">
                 <UserAvatar

@@ -183,9 +183,10 @@ export function WorkspacesView({
                             disabled={stepping || maxApps <= 0}
                             onClick={() => adjustQuota(ws, -1)}
                             title="Decrease max app slots"
-                            className="w-5 h-5 rounded border border-slate-200 bg-white hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 flex items-center justify-center disabled:opacity-40 transition-colors"
+                            aria-label={`Decrease quota slots for ${ws.fullName || ws.email}`}
+                            className="w-6 h-6 rounded border border-slate-200 bg-white hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900 flex items-center justify-center disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3 h-3" aria-hidden="true" />
                           </button>
                         )}
                         <span className="tabular-nums">
@@ -197,9 +198,10 @@ export function WorkspacesView({
                             disabled={stepping || maxApps >= 100}
                             onClick={() => adjustQuota(ws, 1)}
                             title="Increase max app slots"
-                            className="w-5 h-5 rounded border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 flex items-center justify-center disabled:opacity-40 transition-colors"
+                            aria-label={`Increase quota slots for ${ws.fullName || ws.email}`}
+                            className="w-6 h-6 rounded border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-600 flex items-center justify-center disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3 h-3" aria-hidden="true" />
                           </button>
                         )}
                       </span>
@@ -217,7 +219,7 @@ export function WorkspacesView({
                   {/* Live Compute & Deploy Stats */}
                   <div className="mt-4 grid grid-cols-2 gap-2.5 text-[11.5px]">
                     <div className="px-3 py-2 rounded-xl bg-slate-50/90 border border-[#ECEEF3]">
-                      <div className="text-slate-400">Deploy Success</div>
+                      <div className="text-slate-500">Deploy Success</div>
                       <div className="font-semibold text-slate-800 mt-0.5 tabular-nums">
                         {(ws.totalDeploys || 0) > 0
                           ? `${ws.successRatePct ?? 100}% (${ws.totalDeploys})`
@@ -225,7 +227,7 @@ export function WorkspacesView({
                       </div>
                     </div>
                     <div className="px-3 py-2 rounded-xl bg-slate-50/90 border border-[#ECEEF3]">
-                      <div className="text-slate-400">
+                      <div className="text-slate-500">
                         {isAdmin ? 'Live Memory / CPU' : 'Active Apps'}
                       </div>
                       <div className="font-semibold text-slate-800 mt-0.5 truncate tabular-nums">
@@ -238,7 +240,7 @@ export function WorkspacesView({
 
                   {/* Namespaces */}
                   <div className="mt-4 space-y-1.5">
-                    <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
+                    <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">
                       Allocated Namespaces ({ws.namespaces?.length || 0})
                     </div>
                     {ws.namespaces && ws.namespaces.length > 0 ? (
@@ -252,13 +254,13 @@ export function WorkspacesView({
                           </span>
                         ))}
                         {ws.namespaces.length > 4 && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-500">
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
                             +{ws.namespaces.length - 4} more
                           </span>
                         )}
                       </div>
                     ) : (
-                      <span className="text-[12px] text-slate-400">No namespaces provisioned yet</span>
+                      <span className="text-[12px] text-slate-500">No namespaces provisioned yet</span>
                     )}
                   </div>
                 </div>
@@ -278,10 +280,10 @@ export function WorkspacesView({
                       <button
                         type="button"
                         onClick={onSelectOwnWorkspace}
-                        className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#E040C0] hover:text-[#C932AC] transition-colors"
+                        className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#C0269B] hover:text-[#9D1E7F] rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
                       >
                         <span>View My Apps</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )
                   )}
@@ -305,18 +307,50 @@ export function WorkspacesView({
 
       {/* Namespace Directory Table with Pagination */}
       <div className="idli-card overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#E040C0]" />
+            <Layers className="w-4 h-4 text-[#E040C0]" aria-hidden="true" />
             <h2 className="text-[14px] font-semibold text-slate-900">
               Workspace Namespaces ({namespaces.length})
             </h2>
           </div>
-          <span className="text-[11.5px] text-slate-400">Teleport RBAC Isolated</span>
+          <span className="text-[11.5px] text-slate-500">Teleport RBAC Isolated</span>
         </div>
-        <div className="overflow-x-auto">
+
+        {/* Mobile stacked cards */}
+        <div className="md:hidden divide-y divide-[#F1F3F5]">
+          {namespaces.length === 0 ? (
+            <div className="px-4 py-8 text-center text-[13px] text-slate-500">
+              No namespaces registered in this scope.
+            </div>
+          ) : (
+            nsTablePagination.pageItems.map((ns) => (
+              <div key={ns.name} className="p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-[13px] font-semibold text-slate-900 break-all">
+                    {ns.namespace_name}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-[11px] font-medium shrink-0">
+                    {ns.status || 'Active'}
+                  </span>
+                </div>
+                <div className="text-[12px] text-slate-600 truncate">{ns.owner_user}</div>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-mono">
+                  <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF]">
+                    Cluster: {ns.cluster || 'idlistack-k3s'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF]">
+                    Role: {ns.teleport_role || 'm2m-tenant'}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-[12.5px]">
-            <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
+            <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-600">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Namespace</th>
                 <th className="px-4 py-2.5 font-medium">Owner</th>
@@ -328,7 +362,7 @@ export function WorkspacesView({
             <tbody className="divide-y divide-[#F1F3F5]">
               {namespaces.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                     No namespaces registered in this scope.
                   </td>
                 </tr>
@@ -337,8 +371,8 @@ export function WorkspacesView({
                   <tr key={ns.name} className="hover:bg-[#FDF4FB]/35 transition-colors">
                     <td className="px-4 py-2.5 font-mono text-slate-800">{ns.namespace_name}</td>
                     <td className="px-4 py-2.5 text-slate-600">{ns.owner_user}</td>
-                    <td className="px-4 py-2.5 text-slate-500">{ns.cluster || 'idlistack-k3s'}</td>
-                    <td className="px-4 py-2.5 font-mono text-[11.5px] text-slate-500">
+                    <td className="px-4 py-2.5 text-slate-600">{ns.cluster || 'idlistack-k3s'}</td>
+                    <td className="px-4 py-2.5 font-mono text-[11.5px] text-slate-600">
                       {ns.teleport_role || 'm2m-tenant'}
                     </td>
                     <td className="px-4 py-2.5">

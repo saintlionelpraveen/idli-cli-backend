@@ -93,6 +93,7 @@ export function UsersQuotasView({
   users = [],
   quotaDefaults = null,
   onMutated,
+  onToast,
 }) {
   const defMaxApps = Number(quotaDefaults?.maxApps ?? viewer?.maxApps ?? 5);
   const [search, setSearch] = useState('');
@@ -195,7 +196,10 @@ export function UsersQuotasView({
 
   const refreshState = async (msg) => {
     if (onMutated) await onMutated();
-    if (msg) setBanner({ type: 'ok', text: msg });
+    if (msg) {
+      setBanner({ type: 'ok', text: msg });
+      onToast?.(msg, 'ok');
+    }
   };
 
   const handleSaveDefaults = async (e) => {
@@ -467,6 +471,8 @@ export function UsersQuotasView({
       {/* Feedback Banner */}
       {banner && (
         <div
+          role={banner.type === 'ok' ? 'status' : 'alert'}
+          aria-live={banner.type === 'ok' ? 'polite' : 'assertive'}
           className={`idli-fade-up p-3.5 rounded-xl border shadow-xs flex items-center justify-between gap-3 text-[13px] ${
             banner.type === 'ok'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -652,14 +658,28 @@ export function UsersQuotasView({
       {/* Search & Filter Row */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <label htmlFor="users-search-input" className="sr-only">
+            Search users, email, or tenant ID
+          </label>
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
           <input
+            id="users-search-input"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email, or tenant ID..."
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/10 transition-all"
+            className="w-full pl-9 pr-8 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/15 transition-all"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear user search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -673,8 +693,9 @@ export function UsersQuotasView({
             <button
               key={pill.id}
               type="button"
+              aria-pressed={filter === pill.id}
               onClick={() => setFilter(pill.id)}
-              className={`px-3 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 ${
+              className={`px-3 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
                 filter === pill.id
                   ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_6px_-1px_rgba(224,64,192,0.2)]'
                   : 'bg-white border-[#E4E7EC] text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
@@ -686,11 +707,218 @@ export function UsersQuotasView({
         </div>
       </div>
 
-      {/* Users & Quotas Table */}
+      {/* Users & Quotas Table & Mobile Cards */}
       <div className="idli-card overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile & Small Tablet Stacked Cards */}
+        <div className="md:hidden divide-y divide-[#F1F3F5]">
+          {filteredUsers.length === 0 ? (
+            <div className="px-4 py-10 text-center text-[13px] text-slate-500 space-y-2.5">
+              <div>No users match the current filter.</div>
+              {(search || filter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setFilter('all');
+                  }}
+                  className="inline-flex items-center px-3 py-1.5 rounded-lg border border-[#EAECEF] bg-white text-[12px] font-medium text-[#C0269B] hover:bg-[#FDF4FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            usersPagination.pageItems.map((u) => {
+              const maxApps = Number(u.maxApps ?? defMaxApps);
+              const activeApps = Number(u.activeApps || 0);
+              const quotaLeft = u.quotaLeft ?? Math.max(0, maxApps - activeApps);
+              const pct = maxApps > 0 ? Math.min(100, Math.round((activeApps / maxApps) * 100)) : 100;
+              const protectedUser = isProtectedUser(u);
+              const stepBusy = busyKey === `step:${u.user}`;
+              const toggleBusy = busyKey === `toggle:${u.user}`;
+
+              return (
+                <div key={u.user} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {u.userImage ? (
+                        <img
+                          src={u.userImage}
+                          alt={u.fullName || u.email}
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                            const sib = e.currentTarget.nextElementSibling;
+                            if (sib) sib.style.display = 'flex';
+                          }}
+                          className="w-9 h-9 rounded-xl object-cover border border-[#EBC1E0] shrink-0 bg-white shadow-2xs"
+                        />
+                      ) : null}
+                      <div
+                        style={u.userImage ? { display: 'none' } : undefined}
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                          u.role === 'admin'
+                            ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
+                            : 'bg-slate-100 border-slate-200/80 text-slate-600'
+                        }`}
+                      >
+                        {u.role === 'admin' ? <Shield className="w-4 h-4" /> : <User className="w-4 h-4" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-[13.5px] text-slate-900 truncate">
+                            {u.fullName || u.email}
+                          </span>
+                          <span
+                            className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded border shrink-0 ${
+                              u.role === 'admin'
+                                ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B]'
+                                : 'bg-slate-50 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {u.role === 'admin' ? 'Admin' : 'User'}
+                          </span>
+                          {!u.enabled && (
+                            <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 shrink-0">
+                              Disabled
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11.5px] text-slate-600 truncate mt-0.5">
+                          {u.email} &middot; <span className="font-mono text-slate-500">{u.userId}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quota stepper & meter */}
+                  <div className="flex items-center gap-2.5 bg-slate-50/70 rounded-xl p-2.5 border border-[#F1F3F5]">
+                    <button
+                      type="button"
+                      disabled={stepBusy || maxApps <= 0}
+                      onClick={() => handleQuickStep(u, -1)}
+                      aria-label={`Decrease app quota for ${u.fullName || u.email}`}
+                      className="w-8 h-8 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                    >
+                      <Minus aria-hidden="true" className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between text-[11.5px] mb-1">
+                        <span className="font-semibold text-slate-800 tabular-nums">
+                          {activeApps} / {maxApps} slots ({quotaLeft} left)
+                        </span>
+                        <span
+                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                            u.isCustomQuota
+                              ? 'bg-[#FCE5F4] text-[#C0269B]'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {u.isCustomQuota ? 'Custom' : 'Default'}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            maxApps === 0 || activeApps >= maxApps ? 'bg-rose-500' : 'bg-[#E040C0]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stepBusy || maxApps >= 100}
+                      onClick={() => handleQuickStep(u, 1)}
+                      aria-label={`Increase app quota for ${u.fullName || u.email}`}
+                      className="w-8 h-8 rounded-lg border border-[#E5E7EB] bg-white hover:bg-emerald-50 flex items-center justify-center text-slate-700 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                    >
+                      <Plus aria-hidden="true" className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Compute & activity summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <div className="flex flex-wrap gap-1">
+                      <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] font-mono">
+                        CPU: {u.maxCpuM > 0 ? `${u.maxCpuM}m` : 'Auto'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] font-mono">
+                        RAM: {u.maxMemMi > 0 ? `${u.maxMemMi}Mi` : 'Auto'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-50 border border-[#EAECEF] font-mono">
+                        Disk: {u.maxStorageGi > 0 ? `${u.maxStorageGi}Gi` : 'Auto'}
+                      </span>
+                    </div>
+                    <span className="text-slate-600">
+                      {u.deployedApps || 0} live ({u.totalDeploys || 0} deploys)
+                    </span>
+                  </div>
+
+                  {/* Mobile Actions */}
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditQuota(u)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#F3CBE7] bg-[#FDF4FB] hover:bg-[#FCE5F4] text-[#C0269B] text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                    >
+                      <Sliders aria-hidden="true" className="w-3.5 h-3.5" />
+                      <span>Quota</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditUser(u)}
+                      aria-label={`Edit user ${u.fullName || u.email}`}
+                      className="idli-btn-subtle px-2.5 py-1.5 rounded-lg text-slate-700 inline-flex items-center gap-1 text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                    >
+                      <Pencil aria-hidden="true" className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    {!protectedUser && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={toggleBusy}
+                          onClick={() => handleToggleEnabled(u)}
+                          aria-label={
+                            u.enabled
+                              ? `Disable user ${u.fullName || u.email}`
+                              : `Enable user ${u.fullName || u.email}`
+                          }
+                          className={`p-1.5 rounded-lg border shadow-xs transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
+                            u.enabled
+                              ? 'border-[#E5E7EB] bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {u.enabled ? (
+                            <UserX aria-hidden="true" className="w-4 h-4" />
+                          ) : (
+                            <UserCheck aria-hidden="true" className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteTarget(u);
+                            setDeleteTeardown(true);
+                          }}
+                          aria-label={`Remove user ${u.fullName || u.email}`}
+                          className="p-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                        >
+                          <Trash2 aria-hidden="true" className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-[12.5px]">
-            <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
+            <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-600">
               <tr>
                 <th className="px-4 py-3 font-medium">User / Tenant</th>
                 <th className="px-4 py-3 font-medium">App Quota (Add / Remove)</th>
@@ -702,8 +930,20 @@ export function UsersQuotasView({
             <tbody className="divide-y divide-[#F1F3F5]">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                    No users match the current filter.
+                  <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                    <div>No users match the current filter.</div>
+                    {(search || filter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch('');
+                          setFilter('all');
+                        }}
+                        className="mt-2.5 inline-flex items-center px-3 py-1.5 rounded-lg border border-[#EAECEF] bg-white text-[12px] font-medium text-[#C0269B] hover:bg-[#FDF4FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                      >
+                        Clear filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (

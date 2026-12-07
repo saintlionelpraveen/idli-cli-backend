@@ -10,11 +10,12 @@ function SegmentedPills({ options, value, onChange }) {
           <button
             key={opt.value}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(opt.value)}
-            className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors ${
+            className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
               active
                 ? 'bg-white text-slate-900 font-semibold shadow-xs border border-[#EAECEF]/70'
-                : 'text-slate-500 hover:text-slate-800 font-medium'
+                : 'text-slate-600 hover:text-slate-900 font-medium'
             }`}
           >
             {opt.label}
@@ -192,7 +193,7 @@ export function DeployMatrixPanel({
               aria-label="Filter metrics by application"
               value={appFilter}
               onChange={(e) => setAppFilter(e.target.value)}
-              className="px-2.5 py-1 rounded-lg border border-[#EAECEF] bg-white text-[11.5px] font-medium text-slate-700 focus:outline-none focus:border-[#E040C0]"
+              className="px-2.5 py-1 rounded-lg border border-[#EAECEF] bg-white text-[11.5px] font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:border-[#C0269B]"
             >
               <option value="all">All Applications</option>
               {appNames.map((nm) => (

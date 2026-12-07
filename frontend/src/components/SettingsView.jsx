@@ -87,6 +87,7 @@ export function SettingsView({
   onOpenDeployments,
   onOpenCli,
   onLogout,
+  onToast,
 }) {
   const isAdmin = Boolean(viewer?.isAdmin);
   const fileInputRef = useRef(null);
@@ -220,6 +221,7 @@ export function SettingsView({
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (onMutated) await onMutated();
       setOkMsg('Profile settings saved.');
+      onToast?.('Profile settings saved');
     } catch (err) {
       setErrMsg(err.message || 'Failed to update profile settings.');
     } finally {

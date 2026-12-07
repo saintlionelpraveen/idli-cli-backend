@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, FolderUp, Search, X } from 'lucide-react';
 import { fetchBootstrap, getSession, logout } from './api.js';
+import { CommandPalette } from './components/CommandPalette.jsx';
 import { DeployMatrixPanel } from './components/DeployMatrixPanel.jsx';
 import { DeploymentCard } from './components/DeploymentCard.jsx';
 import { Header } from './components/Header.jsx';
@@ -9,6 +10,7 @@ import { LoginView } from './components/LoginView.jsx';
 import { Pagination, usePagination } from './components/Pagination.jsx';
 import { Sidebar } from './components/Sidebar.jsx';
 import { SiteBackground } from './components/SiteBackground.jsx';
+import { ToastHost } from './components/ToastHost.jsx';
 
 const OverviewView = lazy(() =>
   import('./components/OverviewView.jsx').then((m) => ({ default: m.OverviewView })),
@@ -63,6 +65,22 @@ export default function App() {
 
   const [selectedDeployment, setSelectedDeployment] = useState(null);
   const [drawerTab, setDrawerTab] = useState('pods');
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback((text, type = 'ok') => {
+    if (!text) return;
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, text, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
 
   const selectTab = (tabId) => {
     setMobileMenuOpen(false);
@@ -89,6 +107,7 @@ export default function App() {
         const hist = historyOverride !== undefined ? historyOverride : includeHistory;
         const data = await fetchBootstrap({ workspace: ws, includeHistory: hist });
         setBootstrap(data);
+        setLastSyncedAt(Date.now());
         if (data?.activeWorkspace && !ws) {
           setWorkspaceFilter(data.activeWorkspace);
         }
@@ -117,7 +136,10 @@ export default function App() {
           const initialWs = s.isAdmin ? 'all' : 'self';
           setWorkspaceFilter(initialWs);
           const data = await fetchBootstrap({ workspace: initialWs, includeHistory: false });
-          if (mounted) setBootstrap(data);
+          if (mounted) {
+            setBootstrap(data);
+            setLastSyncedAt(Date.now());
+          }
         }
       } catch {
         // anonymous / unauthenticated
@@ -129,6 +151,18 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!session?.authenticated) return undefined;
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [session?.authenticated]);
 
   const handleAuthenticated = async (authRes) => {
     setSession(authRes);
@@ -297,7 +331,9 @@ export default function App() {
             auditLogs={auditLogs}
             nodes={nodes}
             refreshing={dataLoading}
+            lastSyncedAt={lastSyncedAt}
             onRefresh={() => loadBootstrap()}
+            onOpenPalette={() => setPaletteOpen(true)}
             onInspectDeployment={(dep, tabName) => {
               setSelectedDeployment(dep);
               setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
@@ -305,12 +341,13 @@ export default function App() {
             onEditProfile={() => selectTab('settings')}
             onLogout={handleLogout}
             onToggleMobileMenu={() => setMobileMenuOpen(true)}
+            onToast={notify}
           />
 
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex-1 px-5 sm:px-8 py-6 max-w-[1400px] w-full mx-auto focus:outline-none"
+            className="flex-1 px-4 sm:px-8 py-6 pb-12 max-w-[1400px] w-full mx-auto focus:outline-none"
           >
             {dataError && (
               <div
@@ -381,14 +418,28 @@ export default function App() {
                 {/* Search & Status Filter Pills Row */}
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="relative w-full sm:w-64">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <label htmlFor="deployments-search-input" className="sr-only">
+                      Search applications by name, namespace, or URL
+                    </label>
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                     <input
+                      id="deployments-search-input"
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search applications..."
-                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/10 transition-all"
+                      className="w-full pl-9 pr-8 py-2 rounded-xl border border-[#E4E7EC] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-[13px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus:ring-2 focus:ring-[#E040C0]/15 transition-all"
                     />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear application search"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -398,8 +449,9 @@ export default function App() {
                         <button
                           key={pill}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setStatusFilter(pill)}
-                          className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 ${
+                          className={`px-3.5 py-1.5 rounded-xl text-[12.5px] font-medium border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
                             active
                               ? 'bg-[#FCE5F4] border-[#F3CBE7] text-[#C0269B] shadow-[0_2px_6px_-1px_rgba(224,64,192,0.2)]'
                               : 'bg-white border-[#E4E7EC] text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
@@ -413,11 +465,12 @@ export default function App() {
                     {isAdmin && (
                       <button
                         type="button"
+                        aria-pressed={includeHistory}
                         onClick={handleToggleHistory}
-                        className={`px-3 py-1.5 rounded-xl text-[12px] font-medium border transition-all duration-150 ${
+                        className={`px-3 py-1.5 rounded-xl text-[12px] font-medium border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
                           includeHistory
                             ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
-                            : 'bg-white border-[#E4E7EC] text-slate-500 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                            : 'bg-white border-[#E4E7EC] text-slate-600 hover:bg-slate-50 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
                         }`}
                       >
                         {includeHistory ? 'Showing History' : 'Active Fleet Only'}
@@ -430,26 +483,37 @@ export default function App() {
                 {filteredDeployments.length === 0 ? (
                   <div className="idli-card border-dashed p-12 text-center">
                     <div className="w-11 h-11 rounded-xl bg-[#FCE5F4] text-[#E040C0] mx-auto flex items-center justify-center mb-3 shadow-xs">
-                      <FolderUp className="w-5 h-5" />
+                      <FolderUp className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <h3 className="text-[15px] font-semibold text-slate-900">
                       {deployments.length === 0
                         ? 'No deployments yet in this workspace'
                         : 'No applications match your filters'}
                     </h3>
-                    <p className="text-[13px] text-slate-500 max-w-md mx-auto mt-1">
+                    <p className="text-[13px] text-slate-600 max-w-md mx-auto mt-1">
                       {deployments.length === 0
                         ? 'Upload a project folder directly from your browser or run idli deploy from your terminal.'
                         : 'Clear your search or status filter above to view workloads.'}
                     </p>
-                    {deployments.length === 0 && (
+                    {deployments.length === 0 ? (
                       <button
                         type="button"
                         onClick={() => selectTab('deploy')}
                         className="idli-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px]"
                       >
-                        <FolderUp className="w-4 h-4" />
+                        <FolderUp className="w-4 h-4" aria-hidden="true" />
                         <span>Upload Folder &amp; Deploy</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setStatusFilter('All');
+                        }}
+                        className="mt-4 inline-flex items-center px-3.5 py-2 rounded-xl border border-[#EAECEF] bg-white text-[13px] font-medium text-[#C0269B] hover:bg-[#FDF4FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
+                      >
+                        Clear filters
                       </button>
                     )}
                   </div>
@@ -521,6 +585,7 @@ export default function App() {
                 users={users}
                 quotaDefaults={quotaDefaults}
                 onMutated={() => loadBootstrap()}
+                onToast={notify}
               />
             )}
 
@@ -531,10 +596,11 @@ export default function App() {
                 viewer={viewer}
                 sessions={sessions}
                 onRefresh={() => loadBootstrap()}
+                onToast={notify}
               />
             )}
 
-            {activeTab === 'cli' && <CliSetupView viewer={viewer} />}
+            {activeTab === 'cli' && <CliSetupView viewer={viewer} onToast={notify} />}
 
             {activeTab === 'settings' && (
               <SettingsView
@@ -545,6 +611,7 @@ export default function App() {
                 onOpenDeployments={() => selectTab('deployments')}
                 onOpenCli={() => selectTab('cli')}
                 onLogout={handleLogout}
+                onToast={notify}
               />
             )}
               </Suspense>
@@ -562,8 +629,23 @@ export default function App() {
             maxApps={selectedQuota.maxApps}
             onClose={() => setSelectedDeployment(null)}
             onMutated={() => loadBootstrap()}
+            onToast={notify}
           />
         </Suspense>
+
+        {/* Global Command Palette & Accessible Toast Queue */}
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          isAdmin={isAdmin}
+          deployments={deployments}
+          onSelectTab={selectTab}
+          onInspectDeployment={(dep, tabName) => {
+            setSelectedDeployment(dep);
+            setDrawerTab(tabName || (isAdmin ? 'pods' : 'info'));
+          }}
+        />
+        <ToastHost toasts={toasts} onDismiss={dismissToast} />
       </div>
     </>
   );

@@ -25,7 +25,9 @@ export default defineConfig({
             id.includes('/src/components/DotMatrixChart.jsx') ||
             id.includes('/src/components/LoadingMascot.jsx') ||
             id.includes('/src/components/SiteBackground.jsx') ||
-            id.includes('/src/components/Logo.jsx')
+            id.includes('/src/components/Logo.jsx') ||
+            id.includes('/src/components/ToastHost.jsx') ||
+            id.includes('/src/components/CommandPalette.jsx')
           ) {
             return 'shared';
           }

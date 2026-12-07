@@ -244,9 +244,9 @@ export function DeployView({ onBack, onDeployed }) {
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-500 hover:text-slate-900 mb-3 transition-colors"
+          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-slate-600 hover:text-slate-900 mb-3 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-1"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Back to Deployments</span>
         </button>
 
@@ -262,27 +262,29 @@ export function DeployView({ onBack, onDeployed }) {
       </div>
 
       {/* Main Card */}
-      <div className="idli-card p-6 space-y-6">
+      <div className="idli-card p-5 sm:p-6 space-y-6">
         {/* App Name & Optional Port */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-2">
-            <label className="block text-[12px] font-medium text-slate-700 mb-1.5">
-              Application Name <span className="text-slate-400 font-normal">(auto-filled from folder if blank)</span>
+            <label htmlFor="deploy-app-name" className="block text-[12px] font-medium text-slate-700 mb-1.5">
+              Application Name <span className="text-slate-500 font-normal">(auto-filled from folder if blank)</span>
             </label>
             <input
+              id="deploy-app-name"
               type="text"
               disabled={isBusy}
               value={appName}
               onChange={(e) => setAppName(e.target.value)}
               placeholder="e.g. my-portfolio"
-              className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] disabled:bg-slate-50"
+              className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus-visible:ring-2 focus-visible:ring-[#C0269B]/30 disabled:bg-slate-50"
             />
           </div>
           <div>
-            <label className="block text-[12px] font-medium text-slate-700 mb-1.5">
-              Port <span className="text-slate-400 font-normal">(optional)</span>
+            <label htmlFor="deploy-port" className="block text-[12px] font-medium text-slate-700 mb-1.5">
+              Port <span className="text-slate-500 font-normal">(optional)</span>
             </label>
             <input
+              id="deploy-port"
               type="number"
               min="1"
               max="65535"
@@ -290,7 +292,7 @@ export function DeployView({ onBack, onDeployed }) {
               value={port}
               onChange={(e) => setPort(e.target.value)}
               placeholder="Auto-detect"
-              className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] disabled:bg-slate-50"
+              className="w-full px-3.5 py-2 rounded-lg border border-[#E5E7EB] text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#E040C0] focus-visible:ring-2 focus-visible:ring-[#C0269B]/30 disabled:bg-slate-50"
             />
           </div>
         </div>
@@ -336,7 +338,7 @@ export function DeployView({ onBack, onDeployed }) {
               const entries = await collectDroppedFiles(e.dataTransfer);
               handleFolderEntries(entries);
             }}
-            className={`rounded-[14px] border-2 border-dashed p-9 text-center transition-colors ${
+            className={`rounded-[14px] border-2 border-dashed p-6 sm:p-9 text-center transition-colors ${
               dragActive ? 'border-[#E040C0] bg-[#FDF4FB]' : 'border-[#E5E7EB] bg-[#FFFCFE]'
             }`}
           >
@@ -362,7 +364,7 @@ export function DeployView({ onBack, onDeployed }) {
                 <p className="text-[15px] font-semibold text-slate-900">
                   Drag &amp; drop a project folder here
                 </p>
-                <p className="text-[12.5px] text-slate-500 mt-1">
+                <p className="text-[12.5px] text-slate-600 mt-1">
                   As soon as you pick a folder, upload &amp; deployment start automatically with live progress.
                 </p>
               </div>
@@ -371,23 +373,23 @@ export function DeployView({ onBack, onDeployed }) {
                 <button
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium transition-colors shadow-xs"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#E040C0] hover:bg-[#C932AC] text-white text-[13px] font-medium transition-colors shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-2"
                 >
-                  <FolderUp className="w-4 h-4" />
+                  <FolderUp className="w-4 h-4" aria-hidden="true" />
                   <span>Select Project Folder</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => archiveInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-700 text-[13px] font-medium transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-slate-50 text-slate-700 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-1"
                 >
-                  <FileArchive className="w-4 h-4 text-slate-500" />
+                  <FileArchive className="w-4 h-4 text-slate-500" aria-hidden="true" />
                   <span>Upload .zip / .tar.gz</span>
                 </button>
               </div>
 
-              <p className="text-[11.5px] text-slate-400">
+              <p className="text-[11.5px] text-slate-500">
                 Auto-skips node_modules, .git, and local caches · CLI &amp; VS Code deployments stay untouched.
               </p>
             </div>
@@ -419,7 +421,11 @@ export function DeployView({ onBack, onDeployed }) {
                     </span>
                   )}
                 </div>
-                <p className="text-[13px] text-slate-600">
+                <p
+                  role={stage === 'error' ? 'alert' : 'status'}
+                  aria-live={stage === 'error' ? 'assertive' : 'polite'}
+                  className={`text-[13px] ${stage === 'error' ? 'text-rose-700 font-medium' : 'text-slate-600'}`}
+                >
                   {stage === 'error' ? error : stageDetail || 'Walking your code over to K3s...'}
                 </p>
               </div>
@@ -713,26 +719,26 @@ export function DeployView({ onBack, onDeployed }) {
             </div>
 
             {/* 5-Step Animated Pipeline Stepper */}
-            <div className="grid grid-cols-5 gap-2">
+            <div className="flex flex-wrap justify-center gap-4 sm:grid sm:grid-cols-5 sm:gap-2">
               {PIPELINE_STEPS.map((step, idx) => {
                 const Icon = step.icon;
                 const completed = stage === 'done' || currentStepIdx > idx;
                 const active = isBusy && currentStepIdx === idx;
                 return (
-                  <div key={step.id} className="flex flex-col items-center text-center gap-1.5">
+                  <div key={step.id} className="flex flex-col items-center text-center gap-1.5 min-w-[68px] sm:min-w-0">
                     <div
                       className={`w-9 h-9 rounded-full flex items-center justify-center border transition-all duration-300 ${
                         completed
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
                           : active
                           ? 'bg-[#FCE5F4] border-[#E040C0] text-[#C0269B] shadow-[0_0_0_4px_rgba(224,64,192,0.12)]'
-                          : 'bg-white border-[#EAECEF] text-slate-400'
+                          : 'bg-white border-[#EAECEF] text-slate-500'
                       }`}
                     >
                       {completed ? (
-                        <Check className="w-4 h-4" strokeWidth={2.4} />
+                        <Check className="w-4 h-4" strokeWidth={2.4} aria-hidden="true" />
                       ) : (
-                        <Icon className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} strokeWidth={1.8} />
+                        <Icon className={`w-4 h-4 ${active ? 'animate-pulse' : ''}`} strokeWidth={1.8} aria-hidden="true" />
                       )}
                     </div>
                     <span
@@ -741,7 +747,7 @@ export function DeployView({ onBack, onDeployed }) {
                           ? 'text-emerald-700'
                           : active
                           ? 'text-[#C0269B]'
-                          : 'text-slate-400'
+                          : 'text-slate-500'
                       }`}
                     >
                       {step.label}
@@ -813,8 +819,9 @@ export function DeployView({ onBack, onDeployed }) {
           <div className="border-t border-[#F1F3F5] pt-3">
             <button
               type="button"
+              aria-expanded={showDetails}
               onClick={() => setShowDetails((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-500 hover:text-slate-800 transition-colors"
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-600 hover:text-slate-900 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
             >
               {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               <span>{showDetails ? 'Hide technical build details' : 'View technical build details'}</span>

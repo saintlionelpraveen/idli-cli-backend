@@ -77,10 +77,11 @@ export function DeploymentCard({
           <button
             type="button"
             onClick={() => onInspect(deployment, isAdmin ? 'pods' : 'info')}
-            className="idli-btn-subtle inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium"
+            aria-label={`${isAdmin ? 'Pods and telemetry' : 'App details'} for ${deployment.app_name}`}
+            className="idli-btn-subtle inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-1"
           >
             <span>{isAdmin ? 'Pods & Telemetry' : 'App Details'}</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -91,7 +92,7 @@ export function DeploymentCard({
         {/* Middle Quota Left + Open App Row */}
         <div className="flex items-end justify-between gap-3 mb-4">
           <div>
-            <div className="text-[11px] text-slate-400 mb-1">Quota Left</div>
+            <div className="text-[11px] text-slate-500 mb-1">Quota Left</div>
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-100/90 border border-slate-200/60 text-slate-700 text-[12px] font-semibold tabular-nums">
               {quotaLeft}/{maxApps}
             </span>
@@ -102,13 +103,13 @@ export function DeploymentCard({
               href={deployment.access_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#3B82F6] hover:text-[#2563EB] transition-colors"
+              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#C0269B] hover:text-[#9D1E7F] transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-1"
             >
               <span>Open App</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           ) : (
-            <span className="text-[12px] text-slate-400">No public ingress</span>
+            <span className="text-[12px] text-slate-500">No public ingress</span>
           )}
         </div>
 
@@ -118,14 +119,17 @@ export function DeploymentCard({
             type="button"
             onClick={() => onOpenLogs(deployment)}
             title="Inspect container logs"
-            className="idli-btn-subtle w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-xl text-slate-600"
+            aria-label={`Inspect container logs for ${deployment.app_name}`}
+            className="idli-btn-subtle px-3 h-10 shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl text-slate-700 text-[12.5px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-1"
           >
-            <Terminal className="w-4 h-4" />
+            <Terminal className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Logs</span>
           </button>
           <button
             type="button"
             onClick={() => onInspect(deployment, 'controls')}
-            className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.985] text-white font-medium text-[13px] shadow-[0_2px_8px_-2px_rgba(15,23,42,0.35)] hover:shadow-[0_6px_14px_-3px_rgba(15,23,42,0.4)] transition-all duration-150"
+            aria-label={`Manage ${deployment.app_name}`}
+            className="flex-1 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.985] text-white font-medium text-[13px] shadow-[0_2px_8px_-2px_rgba(15,23,42,0.35)] hover:shadow-[0_6px_14px_-3px_rgba(15,23,42,0.4)] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-2"
           >
             Manage
           </button>

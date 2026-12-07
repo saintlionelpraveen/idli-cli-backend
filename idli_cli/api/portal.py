@@ -1694,6 +1694,35 @@ def revoke_session(session_name=None):
     return {"status": "success", "session": sess.name}
 
 
+@frappe.whitelist(allow_guest=True)
+def revoke_all_other_sessions():
+    """Revoke all active CLI-User Session records for the viewer (keeping the current token active if present)."""
+    viewer = _resolve_portal_user(required=True)
+    if not viewer or viewer == "Guest":
+        frappe.throw(_("Authentication required"), frappe.AuthenticationError)
+
+    prof = _user_profile(viewer)
+    curr_token = get_token_from_request() or ""
+    active_sessions = frappe.get_all(
+        "CLI-User Session",
+        filters={"user": ["in", [viewer, prof["email"]]], "status": "Active"},
+        fields=["name", "session_token"],
+    )
+
+    revoked = 0
+    for s in active_sessions:
+        if curr_token and s.get("session_token") == curr_token:
+            continue
+        frappe.db.set_value("CLI-User Session", s["name"], "status", "Revoked")
+        revoked += 1
+
+    if revoked > 0:
+        _audit(viewer, "logout", "", "Success", f"Revoked {revoked} CLI session(s) for {viewer}")
+        frappe.db.commit()
+
+    return {"status": "success", "revokedCount": revoked}
+
+
 def _to_bool(val, default=False) -> bool:
     if val is None or val == "":
         return default

@@ -235,6 +235,12 @@ export async function markNotificationsRead(ids) {
   });
 }
 
+export async function revokeAllOtherSessions() {
+  return callPortal('revoke_all_other_sessions', {
+    httpMethod: 'POST',
+  });
+}
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',

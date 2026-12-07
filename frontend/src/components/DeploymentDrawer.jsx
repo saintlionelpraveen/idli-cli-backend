@@ -51,6 +51,7 @@ export function DeploymentDrawer({
   maxApps = 5,
   onClose,
   onMutated,
+  onToast,
 }) {
   const headingId = useId();
   const drawerRef = useRef(null);
@@ -148,6 +149,7 @@ export function DeploymentDrawer({
         replicas: replicasOverride !== null ? replicasOverride : targetReplicas,
       });
       setActionFeedback(`Action "${action}" executed cleanly.`);
+      onToast?.(`Action "${action}" executed cleanly`);
       setConfirmDelete(false);
       await loadLive();
       if (onMutated) await onMutated();
@@ -163,6 +165,7 @@ export function DeploymentDrawer({
     try {
       await navigator.clipboard.writeText(logsText);
       setCopiedLogs(true);
+      onToast?.('Container logs copied to clipboard');
       setTimeout(() => setCopiedLogs(false), 1800);
     } catch {
       // ignore clipboard errors

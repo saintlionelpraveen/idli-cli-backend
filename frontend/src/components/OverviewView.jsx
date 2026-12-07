@@ -287,10 +287,10 @@ export function OverviewView({
         <button
           type="button"
           onClick={onOpenDeployments}
-          className="idli-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] self-start sm:self-auto"
+          className="idli-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] focus-visible:ring-offset-2"
         >
           <span>View All Deployments</span>
-          <ArrowUpRight className="w-4 h-4" />
+          <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -306,13 +306,13 @@ export function OverviewView({
             className="idli-card idli-card-hover p-5 flex items-center justify-between gap-3"
           >
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+              <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500">
                 {m.label}
               </div>
               <div className="text-[27px] font-semibold text-slate-900 mt-1.5 tabular-nums leading-tight">
                 {m.value}
               </div>
-              <div className="text-[11.5px] text-slate-500 mt-1.5 truncate">{m.sub}</div>
+              <div className="text-[11.5px] text-slate-600 mt-1.5 truncate">{m.sub}</div>
             </div>
             <MiniSparkBars bars={m.bars} accentIndex={m.accentIndex} tone={m.tone} />
           </div>
@@ -346,11 +346,12 @@ export function OverviewView({
                       <button
                         key={opt.value}
                         type="button"
+                        aria-pressed={nodeMetricFilter === opt.value}
                         onClick={() => setNodeMetricFilter(opt.value)}
-                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 ${
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
                           nodeMetricFilter === opt.value
                             ? 'bg-white text-slate-900 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
-                            : 'text-slate-500 hover:text-slate-800 font-medium'
+                            : 'text-slate-600 hover:text-slate-900 font-medium'
                         }`}
                       >
                         {opt.label}
@@ -391,11 +392,12 @@ export function OverviewView({
                       <button
                         key={opt.value}
                         type="button"
+                        aria-pressed={cpMetricFilter === opt.value}
                         onClick={() => setCpMetricFilter(opt.value)}
-                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 ${
+                        className={`px-2.5 py-1 rounded-md text-[11.5px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B] ${
                           cpMetricFilter === opt.value
                             ? 'bg-white text-slate-900 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
-                            : 'text-slate-500 hover:text-slate-800 font-medium'
+                            : 'text-slate-600 hover:text-slate-900 font-medium'
                         }`}
                       >
                         {opt.label}
@@ -419,16 +421,58 @@ export function OverviewView({
           {/* Per-Tenant Resource Leaderboard with Pagination */}
           {workspaces.length > 0 && (
             <div className="idli-card overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
+              <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
-                  <HardDrive className="w-4 h-4 text-[#E040C0]" />
+                  <HardDrive className="w-4 h-4 text-[#E040C0]" aria-hidden="true" />
                   Per-Tenant Resource Leaderboard
                 </span>
-                <span className="text-[11.5px] text-slate-400">Live usage vs workspace quota</span>
+                <span className="text-[11.5px] text-slate-500">Live usage vs workspace quota</span>
               </div>
-              <div className="overflow-x-auto">
+
+              {/* Mobile stacked cards */}
+              <div className="md:hidden divide-y divide-[#F1F3F5]">
+                {lbPagination.pageItems.map((ws) => (
+                  <div key={ws.email} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-slate-900 truncate">
+                          {ws.fullName || ws.email}
+                        </div>
+                        <div className="text-[11.5px] text-slate-500 truncate">{ws.email}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11.5px] font-medium shrink-0">
+                        {ws.successRatePct ?? 100}% ({ws.totalDeploys || 0})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[12px]">
+                      <div className="rounded-lg bg-slate-50/80 px-2.5 py-1.5">
+                        <div className="text-[10.5px] uppercase tracking-wide text-slate-500">Apps / Quota</div>
+                        <div className="font-medium text-slate-800 mt-0.5">
+                          <span className="font-semibold">{ws.activeApps}</span> active ·{' '}
+                          {ws.quotaLeft ?? Math.max(0, (ws.maxApps ?? 5) - (ws.activeApps || 0))}/
+                          {ws.maxApps ?? 5} left
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-slate-50/80 px-2.5 py-1.5">
+                        <div className="text-[10.5px] uppercase tracking-wide text-slate-500">CPU / Storage</div>
+                        <div className="font-mono text-slate-800 mt-0.5">
+                          {ws.cpuUsedM || 0}m · {ws.storageGi ? `${ws.storageGi} GiB` : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-[11.5px] font-mono text-slate-700">
+                      RAM: {ws.memUsedMi || 0} MiB
+                      {ws.memLimitMi ? (
+                        <span className="text-slate-500"> / {ws.memLimitMi} MiB</span>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-[12.5px]">
-                  <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-500">
+                  <thead className="bg-slate-50/90 border-b border-[#EAECEF] text-slate-600">
                     <tr>
                       <th className="px-4 py-2.5 font-medium">Tenant</th>
                       <th className="px-4 py-2.5 font-medium">Apps / Quota Left</th>
@@ -443,11 +487,11 @@ export function OverviewView({
                       <tr key={ws.email} className="hover:bg-[#FDF4FB]/35 transition-colors">
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-slate-900">{ws.fullName || ws.email}</div>
-                          <div className="text-[11px] text-slate-400">{ws.email}</div>
+                          <div className="text-[11px] text-slate-500">{ws.email}</div>
                         </td>
                         <td className="px-4 py-2.5 text-slate-700">
                           <span className="font-semibold">{ws.activeApps}</span> active ·{' '}
-                          <span className="text-slate-500">
+                          <span className="text-slate-600">
                             {ws.quotaLeft ?? Math.max(0, (ws.maxApps ?? 5) - (ws.activeApps || 0))}/
                             {ws.maxApps ?? 5} left
                           </span>
@@ -456,7 +500,7 @@ export function OverviewView({
                         <td className="px-4 py-2.5 font-mono text-slate-700">
                           {ws.memUsedMi || 0} MiB
                           {ws.memLimitMi ? (
-                            <span className="text-slate-400"> / {ws.memLimitMi} MiB</span>
+                            <span className="text-slate-500"> / {ws.memLimitMi} MiB</span>
                           ) : null}
                         </td>
                         <td className="px-4 py-2.5 font-mono text-slate-600">
@@ -504,14 +548,14 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={onOpenDeployments}
-                className="text-[12px] font-medium text-[#E040C0] hover:underline"
+                className="text-[12px] font-medium text-[#C0269B] hover:text-[#9D1E7F] hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C0269B]"
               >
                 Browse cards
               </button>
             </div>
             <div className="divide-y divide-[#F1F3F5]">
               {deployments.length === 0 ? (
-                <div className="px-5 py-8 text-center text-[13px] text-slate-400">
+                <div className="px-5 py-8 text-center text-[13px] text-slate-500">
                   No active deployments in this workspace yet.
                 </div>
               ) : (
@@ -522,7 +566,7 @@ export function OverviewView({
                       key={dep.name}
                       type="button"
                       onClick={() => onInspectDeployment(dep, isAdmin ? 'pods' : 'info')}
-                      className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-[#FDF4FB]/40 transition-colors"
+                      className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-[#FDF4FB]/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C0269B]"
                     >
                       <div className="min-w-0 pr-3">
                         <div className="text-[13.5px] font-medium text-slate-900 truncate">
@@ -564,14 +608,14 @@ export function OverviewView({
           <div>
             <div className="px-5 py-3.5 border-b border-[#F1F3F5] flex items-center justify-between">
               <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-slate-900">
-                <Activity className="w-4 h-4 text-[#E040C0]" />
+                <Activity className="w-4 h-4 text-[#E040C0]" aria-hidden="true" />
                 Latest Audit Trail
               </span>
-              <span className="text-[11.5px] text-slate-400">CLI &amp; Portal</span>
+              <span className="text-[11.5px] text-slate-500">CLI &amp; Portal</span>
             </div>
             <div className="divide-y divide-[#F1F3F5]">
               {auditLogs.length === 0 ? (
-                <div className="px-5 py-8 text-center text-[13px] text-slate-400">
+                <div className="px-5 py-8 text-center text-[13px] text-slate-500">
                   No audit events recorded yet.
                 </div>
               ) : (
@@ -583,13 +627,13 @@ export function OverviewView({
                     <div className="min-w-0">
                       <div className="text-[12.5px] font-medium text-slate-900 uppercase">
                         {log.action}{' '}
-                        <span className="normal-case font-normal text-slate-500">
+                        <span className="normal-case font-normal text-slate-600">
                           · {log.target_namespace || log.user}
                         </span>
                       </div>
-                      <p className="text-[12px] text-slate-500 truncate mt-0.5">{log.details}</p>
+                      <p className="text-[12px] text-slate-600 truncate mt-0.5">{log.details}</p>
                     </div>
-                    <span className="text-[11px] text-slate-400 shrink-0">
+                    <span className="text-[11px] text-slate-500 shrink-0">
                       {formatRelativeTime(log.timestamp)}
                     </span>
                   </div>
