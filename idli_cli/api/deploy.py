@@ -2,7 +2,7 @@ import re
 import frappe
 from frappe import _
 from frappe.utils import now_datetime
-from idli_cli.api.auth import get_token_from_request
+from idli_cli.api.auth import get_token_from_request, touch_session_last_active
 from idli_cli.services.quotas import count_user_active_apps, get_user_quota, sync_saas_gateway_prune
 from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
@@ -39,7 +39,7 @@ def authenticate_cli_request(token=None):
     sessions = frappe.get_all(
         "CLI-User Session",
         filters={"session_token": session_token, "status": "Active"},
-        fields=["name", "user", "expires_at"],
+        fields=["name", "user", "expires_at", "last_active"],
     )
     if not sessions:
         frappe.throw(_("Invalid or expired session. Please sign in again."), frappe.AuthenticationError)
@@ -53,8 +53,7 @@ def authenticate_cli_request(token=None):
     if not frappe.db.get_value("User", session.user, "enabled"):
         frappe.throw(_("User account is disabled in Frappe."), frappe.AuthenticationError)
 
-    frappe.db.set_value("CLI-User Session", session.name, "last_active", now_datetime())
-    frappe.db.commit()
+    touch_session_last_active(session.name, session.get("last_active"))
     return session.user
 
 

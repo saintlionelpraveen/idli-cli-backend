@@ -3,7 +3,7 @@ import secrets
 import urllib.parse
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 from idli_cli.services.quotas import count_user_active_apps, get_user_quota
 from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
 
@@ -258,6 +258,25 @@ def m2m_verify(token=None):
     return verify_session(token=token)
 
 
+def touch_session_last_active(session_name: str, prev_last_active=None):
+    """Best-effort throttled update of session last_active so concurrent reads never deadlock MariaDB."""
+    now_dt = now_datetime()
+    if prev_last_active:
+        try:
+            if abs((now_dt - get_datetime(prev_last_active)).total_seconds()) < 60:
+                return
+        except Exception:
+            pass
+    try:
+        frappe.db.set_value("CLI-User Session", session_name, "last_active", now_dt, update_modified=False)
+        frappe.db.commit()
+    except Exception:
+        try:
+            frappe.db.rollback()
+        except Exception:
+            pass
+
+
 @frappe.whitelist(allow_guest=True)
 def verify_session(token=None):
     """Verifies that a CLI session token is active, unexpired, and user is enabled."""
@@ -268,7 +287,7 @@ def verify_session(token=None):
     sessions = frappe.get_all(
         "CLI-User Session",
         filters={"session_token": session_token, "status": "Active"},
-        fields=["name", "user", "expires_at", "status"],
+        fields=["name", "user", "expires_at", "status", "last_active"],
     )
     if not sessions:
         frappe.throw(_("Invalid or expired session token"), frappe.AuthenticationError)
@@ -282,8 +301,7 @@ def verify_session(token=None):
     if not frappe.db.get_value("User", session.user, "enabled"):
         frappe.throw(_("Account has been disabled in Frappe"), frappe.AuthenticationError)
 
-    frappe.db.set_value("CLI-User Session", session.name, "last_active", now_datetime())
-    frappe.db.commit()
+    touch_session_last_active(session.name, session.get("last_active"))
 
     uid = tenant_user_id(session.user)
     role = _user_role(session.user)
