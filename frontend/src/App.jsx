@@ -42,6 +42,32 @@ const DeploymentDrawer = lazy(() =>
 
 const VALID_TABS = new Set(['overview', 'deployments', 'deploy', 'workspaces', 'users', 'audit', 'sessions', 'cli', 'settings']);
 
+const INITIAL_FORCE_LOGIN = (() => {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const qVal = (params.get('login') || '').trim().toLowerCase();
+  const flagged = Boolean(window.__IDLI_BOOT__?.forceLogin) || qVal === '1' || qVal === 'true' || qVal === 'yes';
+  if (qVal) {
+    params.delete('login');
+    const nextQs = params.toString();
+    const cleanUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash || ''}`;
+    try {
+      window.history.replaceState({}, '', cleanUrl);
+    } catch {
+      // ignore history errors
+    }
+  }
+  return flagged;
+})();
+
+let forceLogoutPromise = null;
+function runForcedLogoutOnce() {
+  if (!forceLogoutPromise) {
+    forceLogoutPromise = logout().catch(() => ({ status: 'ok' }));
+  }
+  return forceLogoutPromise;
+}
+
 function readTabFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
   return VALID_TABS.has(raw) ? raw : 'deployments';
@@ -129,6 +155,14 @@ export default function App() {
     let mounted = true;
     (async () => {
       try {
+        if (INITIAL_FORCE_LOGIN) {
+          await runForcedLogoutOnce();
+          if (mounted) {
+            setSession(null);
+            setBootstrap(null);
+          }
+          return;
+        }
         const s = await getSession();
         if (!mounted) return;
         if (s?.authenticated) {
@@ -492,7 +526,7 @@ export default function App() {
                     </h3>
                     <p className="text-[13px] text-slate-600 max-w-md mx-auto mt-1">
                       {deployments.length === 0
-                        ? 'Upload a project folder directly from your browser or run idli deploy from your terminal.'
+                        ? 'Upload a project folder directly from your browser or run idlistack up from your terminal.'
                         : 'Clear your search or status filter above to view workloads.'}
                     </p>
                     {deployments.length === 0 ? (

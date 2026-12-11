@@ -13,14 +13,32 @@ export function LoginView({ onAuthenticated }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     setError('');
+
+    const cleanIdent = username.trim();
+    if (!cleanIdent) {
+      setError(mode === 'login' ? 'Please enter your email or username.' : 'Please enter your developer email.');
+      return;
+    }
+    if (mode === 'register') {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanIdent)) {
+        setError('Please enter a valid developer email address.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       const res =
         mode === 'login'
-          ? await login({ username: username.trim(), password })
-          : await register({ email: username.trim(), password, full_name: fullName.trim() });
-      onAuthenticated(res);
+          ? await login({ username: cleanIdent, password })
+          : await register({ email: cleanIdent, password, full_name: fullName.trim() });
+      await onAuthenticated(res);
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -116,7 +134,15 @@ export function LoginView({ onAuthenticated }) {
             disabled={busy}
             className="idli-btn-primary w-full h-10 rounded-xl text-[13.5px] inline-flex items-center justify-center gap-2 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
           >
-            <span>{busy ? 'Authenticating...' : mode === 'login' ? 'Sign In' : 'Create Workspace'}</span>
+            <span>
+              {busy
+                ? mode === 'login'
+                  ? 'Signing in...'
+                  : 'Creating account...'
+                : mode === 'login'
+                ? 'Sign In'
+                : 'Create Workspace'}
+            </span>
             <ArrowRight aria-hidden="true" className="w-4 h-4" />
           </button>
 

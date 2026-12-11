@@ -71,18 +71,18 @@ export function CliSetupView({ viewer, onToast }) {
 
       <div className="space-y-4">
         <CodeSnippet
-          title="1. Authenticate CLI with IdliStack Cloud"
-          command={`idli cloud target ${cloudUrl}\nidli login ${viewer?.email || 'you@example.com'}`}
+          title="1. Authenticate CLI with IdliStack"
+          command={`idlistack login --frappe-url ${cloudUrl}\n# Or terminal prompt:\nidlistack login --cli -u ${viewer?.email || 'you@example.com'} --frappe-url ${cloudUrl}`}
           onToast={onToast}
         />
         <CodeSnippet
-          title="2. Deploy Current Project Directory (Auto-detected Build & HA)"
-          command={`idli deploy --name my-app`}
+          title="2. Deploy Current Project Directory (Auto-detected Build & K3s)"
+          command={`idlistack up\n# Preview detected build plan first:\nidlistack up --inspect`}
           onToast={onToast}
         />
         <CodeSnippet
-          title="3. Inspect Status, Scale, Restart, or Tear Down"
-          command={`idli status\nidli scale my-app --replicas 2\nidli logs my-app\nidli down my-app`}
+          title="3. Inspect Identity, Status, Logs, or Tear Down"
+          command={`idlistack whoami\nidlistack status\nidlistack logs\nidlistack down`}
           onToast={onToast}
         />
       </div>
@@ -141,7 +141,7 @@ export function CliDeployModal({ open, onClose, viewer, onToast }) {
           </p>
           <CodeSnippet
             title="Terminal Quickstart"
-            command={`idli cloud target ${cloudUrl}\nidli login ${viewer?.email || ''}\nidli deploy --name my-service`}
+            command={`idlistack login --frappe-url ${cloudUrl}\nidlistack up`}
             onToast={onToast}
           />
           <div className="flex justify-end pt-1">

@@ -1,11 +1,14 @@
 import json
+import re
 import secrets
 import urllib.parse
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, get_datetime, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime, validate_email_address
 from idli_cli.services.quotas import count_user_active_apps, get_user_quota
 from idli_cli.services.teleport import TeleportM2MService, require_m2m_secret, tenant_user_id
+
+_EMAIL_RE = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$")
 
 
 def get_token_from_request(token=None):
@@ -109,19 +112,26 @@ def login_portal(callback=None, device_id=None, client_version=None):
 
 
 def _create_frappe_user(email: str, password: str, full_name: str = "", role: str = "user") -> str:
-    if not email or not password:
+    email = str(email or "").strip().lower()
+    pwd = str(password or "")
+    if not email or not pwd:
         frappe.throw(_("Email and password are required"), frappe.ValidationError)
 
-    email = email.strip().lower()
-    if len(password) < 6:
-        frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
+    validate_email_address(email, throw=True)
+    if not _EMAIL_RE.match(email):
+        frappe.throw(_("Please enter a valid email address"), frappe.ValidationError)
 
-    if frappe.db.exists("User", email):
+    if len(pwd) < 6:
+        frappe.throw(_("Password must be at least 6 characters"), frappe.ValidationError)
+    if len(pwd) > 512:
+        frappe.throw(_("Password must be 512 characters or fewer"), frappe.ValidationError)
+
+    if frappe.db.exists("User", email) or frappe.db.exists("User", {"email": email}):
         frappe.throw(_("An account with email '{0}' already exists. Please sign in.").format(email), frappe.DuplicateEntryError)
 
-    names = (full_name or "").strip().split(" ", 1)
-    first_name = names[0] if names and names[0] else email.split("@")[0]
-    last_name = names[1] if len(names) > 1 else ""
+    names = str(full_name or "").strip().split(None, 1)
+    first_name = (names[0] if names and names[0] else email.split("@")[0])[:140]
+    last_name = (names[1].strip() if len(names) > 1 else "")[:140]
 
     roles = [{"role": "Desk User"}]
     if str(role or "").strip().lower() == "admin":
@@ -140,8 +150,24 @@ def _create_frappe_user(email: str, password: str, full_name: str = "", role: st
     user_doc.insert(ignore_permissions=True)
 
     from frappe.utils.password import update_password
-    update_password(email, password)
+    update_password(email, pwd)
     return email
+
+
+def _resolve_login_username(username: str) -> str:
+    raw = str(username or "").strip()
+    if not raw:
+        return ""
+    if frappe.db.exists("User", raw):
+        return raw
+    low = raw.lower()
+    if frappe.db.exists("User", low):
+        return low
+    matched = frappe.db.get_value("User", {"email": low}, "name")
+    if matched:
+        return matched
+    matched_ci = frappe.db.get_value("User", {"email": raw}, "name")
+    return matched_ci or low
 
 
 @frappe.whitelist(allow_guest=True)
@@ -149,10 +175,16 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
     """Creates a new user account in Frappe and provisions Teleport M2M identity."""
     email = _create_frappe_user(email, password, full_name or "")
     uid = tenant_user_id(email)
-    TeleportM2MService().ensure_teleport_user(email, uid)
+    teleport_synced = True
+    try:
+        TeleportM2MService().ensure_teleport_user(email, uid)
+    except Exception as exc:
+        teleport_synced = False
+        frappe.logger().warning(f"Teleport user sync deferred during registration for {email}: {exc}")
 
     token, expires_at = _issue_session(email, device_id or "CLI-WebRegister", client_version or "2.0.0")
     ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
+    sync_note = "mapped" if teleport_synced else "deferred"
 
     frappe.get_doc({
         "doctype": "CLI-Audit Log",
@@ -161,7 +193,7 @@ def cli_register_api(email=None, password=None, full_name=None, device_id=None, 
         "status": "Success",
         "ip_address": ip_addr,
         "timestamp": now_datetime(),
-        "details": f"Account created in Frappe and Teleport tenant identity mapped (tenant={uid})",
+        "details": f"Account created in Frappe and Teleport tenant identity {sync_note} (tenant={uid})",
     }).insert(ignore_permissions=True)
     frappe.db.commit()
 
@@ -186,11 +218,12 @@ def cli_login_api(username=None, password=None, device_id=None, client_version=N
         frappe.throw(_("Username and password are required"), frappe.AuthenticationError)
 
     from frappe.utils.password import check_password
+    target_user = _resolve_login_username(username)
     try:
-        user = check_password(username.strip().lower(), password)
+        user = check_password(target_user, password)
     except Exception:
         try:
-            user = check_password(username.strip(), password)
+            user = check_password(str(username).strip(), password)
         except Exception:
             frappe.throw(_("Invalid email or password"), frappe.AuthenticationError)
 
@@ -199,7 +232,11 @@ def cli_login_api(username=None, password=None, device_id=None, client_version=N
         frappe.throw(_("Account is disabled in Frappe"), frappe.AuthenticationError)
 
     uid = tenant_user_id(user)
-    TeleportM2MService().ensure_teleport_user(user, uid)
+    user_email = (frappe.db.get_value("User", user, "email") or user).strip().lower()
+    try:
+        TeleportM2MService().ensure_teleport_user(user_email, uid)
+    except Exception as exc:
+        frappe.logger().warning(f"Teleport user sync skipped for {user_email}: {exc}")
 
     token, expires_at = _issue_session(user, device_id or "CLI-Direct", client_version or "2.0.0")
     ip_addr = getattr(frappe.local, "request_ip", "127.0.0.1") or "127.0.0.1"
@@ -218,7 +255,6 @@ def cli_login_api(username=None, password=None, device_id=None, client_version=N
     is_sys_admin = _user_role(user) == "admin"
     filters = {"status": "Active"} if is_sys_admin else {"owner_user": user, "status": "Active"}
     namespaces = frappe.get_all("CLI-Namespace", filters=filters, pluck="namespace_name")
-    user_email = (frappe.db.get_value("User", user, "email") or user).strip().lower()
     quota = get_user_quota(user, user_email)
     active_apps = count_user_active_apps(user, user_email, uid)
 

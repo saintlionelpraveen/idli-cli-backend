@@ -148,10 +148,15 @@ export async function register({ email, password, full_name }) {
 }
 
 export async function logout() {
+  const tok = getStoredToken();
+  setStoredToken('');
   try {
-    return await callPortal('portal_logout', { httpMethod: 'POST', body: {} });
-  } finally {
-    setStoredToken('');
+    return await callPortal('portal_logout', {
+      httpMethod: 'POST',
+      body: tok ? { token: tok } : {},
+    });
+  } catch {
+    return { status: 'ok' };
   }
 }
 

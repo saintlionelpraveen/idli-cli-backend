@@ -551,7 +551,7 @@ export function SettingsView({
                   className="idli-btn-subtle w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl text-[12.5px] font-medium text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E040C0]/45"
                 >
                   <Terminal aria-hidden="true" className="w-3.5 h-3.5 text-[#C0269B]" />
-                  <span>CLI &amp; Token Setup</span>
+                  <span>CLI &amp; Setup</span>
                 </button>
               )}
               {onLogout && (

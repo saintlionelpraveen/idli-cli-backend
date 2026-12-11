@@ -286,7 +286,7 @@ export function SessionsView({ viewer, sessions = [], onRefresh, onToast }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="text-[11px] font-bold tracking-wider uppercase text-slate-600">
-            {isAdmin ? 'Cluster Tokens & Sessions' : 'My CLI Sessions'}
+            {isAdmin ? 'Cluster Sessions' : 'My CLI Sessions'}
           </div>
           <h1 className="text-[23px] font-semibold text-[#D93AB0] tracking-tight mt-0.5">
             CLI Sessions
@@ -438,7 +438,7 @@ export function SessionsView({ viewer, sessions = [], onRefresh, onToast }) {
               <tr>
                 <th className="px-4 py-3 font-medium">User</th>
                 <th className="px-4 py-3 font-medium">Client / Device</th>
-                <th className="px-4 py-3 font-medium">Token Preview</th>
+                <th className="px-4 py-3 font-medium">Session Preview</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Last Active</th>
                 <th className="px-4 py-3 font-medium text-right">Action</th>

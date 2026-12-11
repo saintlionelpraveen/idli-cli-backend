@@ -360,8 +360,8 @@ export function Header({
                   <span className="text-slate-600">Active Workloads</span>
                   <span className="font-semibold text-slate-900">
                     {ownWorkspace?.activeApps ?? deployments.length}{' '}
-                    {ownWorkspace?.quota?.maxApps != null
-                      ? `/ ${ownWorkspace.quota.maxApps} slots`
+                    {(ownWorkspace?.maxApps ?? viewer?.maxApps) != null
+                      ? `/ ${ownWorkspace?.maxApps ?? viewer?.maxApps} slots`
                       : 'active'}
                   </span>
                 </div>

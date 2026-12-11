@@ -874,6 +874,7 @@ def portal_register(email=None, password=None, full_name=None):
     user = res["user"]
     try:
         frappe.local.login_manager.login_as(user)
+        frappe.db.commit()
     except Exception:
         pass
     prof = _attach_quota_profile(_user_profile(user))
@@ -887,12 +888,13 @@ def portal_register(email=None, password=None, full_name=None):
 
 
 @frappe.whitelist(allow_guest=True)
-def portal_logout():
+def portal_logout(token=None):
     """Log out active Frappe cookie session and revoke bearer CLI session if present."""
-    res = cli_logout()
+    res = cli_logout(token=token)
     try:
         if getattr(frappe.session, "user", None) and frappe.session.user != "Guest":
             frappe.local.login_manager.logout()
+            frappe.db.commit()
     except Exception:
         pass
     if isinstance(res, dict):
